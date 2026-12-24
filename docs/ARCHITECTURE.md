@@ -77,4 +77,4 @@ Testing runs at every phase, not only in phase 6.
 - **Hyperdrive query caching must be disabled.** Tenant filtering happens in RLS, not in the query text, so a cached result could be served to another institution.
 - Keep each tenant context and its queries in one transaction.
 - Memory is limited to 128 MB per isolate, so scrypt uses N=2^15, r=8, p=3. Load-test concurrent logins.
-- Prisma needs its PostgreSQL driver adapter on Workers; not yet configured.
+- The API uses node-postgres directly; Prisma is kept for the schema.

@@ -1,0 +1,10 @@
+{
+  "name": "aqderi-api",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // Create with caching DISABLED and the aqderi_app database role, then paste the id.
+  "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "REPLACE_ME" }],
+  // Per IP. A campus often shares one IP, so tune before launch.
+  "ratelimits": [{ "name": "LIMITER", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } }]
+}
