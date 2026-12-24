@@ -1,0 +1,7 @@
+{
+  "name": "aqderi",
+  "private": true,
+  "scripts": { "typecheck": "tsc --noEmit", "db:migrate": "prisma migrate dev" },
+  "dependencies": { "@prisma/client": "6.6.0" },
+  "devDependencies": { "prisma": "6.6.0", "typescript": "5.8.3" }
+}

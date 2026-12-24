@@ -1,0 +1,113 @@
+generator client {
+  provider = "prisma-client-js"
+}
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum InstitutionType { UNIVERSITY POLYTECHNIC COLLEGE_OF_EDUCATION MONOTECHNIC OTHER }
+enum InstitutionStatus { PENDING ACTIVE SUSPENDED REJECTED }
+enum UnitType { CAMPUS FACULTY SCHOOL DEPARTMENT }
+
+model Institution {
+  id          String            @id @default(cuid())
+  slug        String            @unique
+  name        String
+  type        InstitutionType
+  status      InstitutionStatus @default(PENDING)
+  settings    Json              @default("{}")
+  createdAt   DateTime          @default(now())
+  users       User[]
+  units       OrgUnit[]
+  roles       Role[]
+  assignments RoleAssignment[]
+  audits      AuditLog[]
+  sessions    Session[]
+}
+
+model PlatformAdmin {
+  id           String @id @default(cuid())
+  email        String @unique
+  passwordHash String
+  mfaSecretEnc String
+}
+
+model User {
+  id            String           @id @default(cuid())
+  institutionId String
+  email         String
+  name          String
+  passwordHash  String
+  mfaSecretEnc  String?
+  active        Boolean          @default(true)
+  institution   Institution      @relation(fields: [institutionId], references: [id])
+  assignments   RoleAssignment[]
+  sessions      Session[]
+  @@unique([institutionId, email])
+  @@unique([institutionId, id])
+}
+
+model OrgUnit {
+  id            String      @id @default(cuid())
+  institutionId String
+  parentId      String?
+  type          UnitType
+  name          String
+  code          String
+  path          String // "/rootId/childId/"
+  institution   Institution @relation(fields: [institutionId], references: [id])
+  @@unique([institutionId, code])
+  @@unique([institutionId, id])
+  @@index([institutionId, path])
+}
+
+model Role {
+  id            String           @id @default(cuid())
+  institutionId String
+  name          String
+  permissions   String[]
+  institution   Institution      @relation(fields: [institutionId], references: [id])
+  assignments   RoleAssignment[]
+  @@unique([institutionId, name])
+  @@unique([institutionId, id])
+}
+
+model RoleAssignment {
+  id            String      @id @default(cuid())
+  institutionId String
+  userId        String
+  roleId        String
+  orgUnitId     String?
+  offeringId    String?
+  institution   Institution @relation(fields: [institutionId], references: [id])
+  user          User        @relation(fields: [institutionId, userId], references: [institutionId, id])
+  role          Role        @relation(fields: [institutionId, roleId], references: [institutionId, id])
+  @@index([institutionId, userId])
+}
+
+model AuditLog {
+  id            String      @id @default(cuid())
+  institutionId String
+  actorId       String
+  action        String
+  entity        String
+  entityId      String
+  before        Json?
+  after         Json?
+  reason        String?
+  ip            String?
+  createdAt     DateTime    @default(now())
+  institution   Institution @relation(fields: [institutionId], references: [id])
+  @@index([institutionId, createdAt])
+}
+
+model Session {
+  tokenHash     String   @id
+  institutionId String
+  userId        String
+  expiresAt     DateTime
+  institution   Institution @relation(fields: [institutionId], references: [id])
+  user          User        @relation(fields: [institutionId, userId], references: [institutionId, id])
+  @@index([institutionId, userId])
+}

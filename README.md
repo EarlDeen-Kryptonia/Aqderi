@@ -1,1 +1,9 @@
 # Aqderi
+Attendance management for Nigerian tertiary institutions. Powered by Kryptonia Tech Ltd.
+
+Status: Phase 1 in progress. See `docs/ARCHITECTURE.md`.
+
+- Unit tests (Node 22): `node --experimental-strip-types --test tests/unit.test.ts`
+- Database isolation tests (disposable PostgreSQL 16, superuser): `sh tests/run-db.sh`
+
+The migration is hand-written; compare it with `prisma migrate diff` before relying on it.
