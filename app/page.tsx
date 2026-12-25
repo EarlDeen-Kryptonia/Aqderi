@@ -2,6 +2,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import Structure from "./structure";
 import Academics from "./academics";
+import People from "./people";
 
 type View = "signin" | "register" | "setup" | "codes" | "home" | "platform";
 type Pending = { slug: string; name: string; type: string };
@@ -29,7 +30,7 @@ export default function Page() {
   const [note, setNote] = useState("");
   const [name, setName] = useState("");
   const [mfa, setMfa] = useState<{ key: string; uri: string }>();
-  const [tab, setTab] = useState<"structure" | "academics">("structure");
+  const [tab, setTab] = useState<"structure" | "academics" | "people">("structure");
   const [codes, setCodes] = useState<string[]>([]);
   const [pending, setPending] = useState<Pending[]>();
 
@@ -118,9 +119,9 @@ export default function Page() {
 
       {view === "home" && <section>
         <h2>Welcome, {name}</h2>
-        <nav>{(["structure", "academics"] as const).map((t) =>
-          <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)}>{t === "structure" ? "Structure" : "Calendar and courses"}</button>)}</nav>
-        {tab === "structure" ? <Structure api={api} /> : <Academics api={api} />}
+        <nav>{(["structure", "academics", "people"] as const).map((t) =>
+          <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)}>{{ structure: "Structure", academics: "Courses", people: "People" }[t]}</button>)}</nav>
+        {tab === "structure" ? <Structure api={api} /> : tab === "academics" ? <Academics api={api} /> : <People api={api} />}
         <button disabled={busy} onClick={() => run(async () => { await api("/api/logout", {}); go("signin"); })}>Sign out</button>
       </section>}
 

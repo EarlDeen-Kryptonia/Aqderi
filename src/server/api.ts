@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { hashPassword, verifyPassword, newSessionToken, hashToken, verifyTotp } from "./auth.ts";
 import { seal, open, base32 } from "./mfa.ts";
 import { structure, grantsFor } from "./structure.ts";
+import { people, type PeopleKind } from "./people.ts";
 import { academics, type Kind } from "./academics.ts";
 import { approve } from "./platform.ts";
 
@@ -126,6 +127,18 @@ async function academic(db: Db, req: Request, kind: "list" | "units" | "programm
   }
 }
 
+async function directory(db: Db, req: Request, kind: PeopleKind, b: any) {
+  const s = await session(db, req);
+  if (!s?.user.mfa) return json(401, { error: "Not signed in." });
+  try {
+    return json(...(await withTenant(db, s.institutionId, async () =>
+      people(db, s.institutionId, s.user.id, await grantsFor(db, s.user.id), kind, b))));
+  } catch (e: any) {
+    if (e.code === "23505") return json(409, { error: "That record already exists." });
+    throw e;
+  }
+}
+
 export async function handle(req: Request, db: Db, ctx: Ctx): Promise<Response> {
   const url = new URL(req.url);
   if (req.method === "GET" && url.pathname === "/api/me") {
@@ -135,6 +148,7 @@ export async function handle(req: Request, db: Db, ctx: Ctx): Promise<Response> 
   }
   if (req.method === "GET" && url.pathname === "/api/structure") return academic(db, req, "list", {});
   if (req.method === "GET" && url.pathname === "/api/academics") return academic(db, req, "academics", {});
+  if (req.method === "GET" && url.pathname === "/api/people") return directory(db, req, "list", { q: url.searchParams.get("q") ?? "" });
   const routes: Record<string, (b: any) => Promise<Response>> = {
     "/api/logout": async () => {
       const s = await session(db, req);
@@ -144,6 +158,11 @@ export async function handle(req: Request, db: Db, ctx: Ctx): Promise<Response> 
     "/api/sessions": (b) => academic(db, req, "sessions", b),
     "/api/terms": (b) => academic(db, req, "terms", b),
     "/api/courses": (b) => academic(db, req, "courses", b),
+    "/api/students": (b) => directory(db, req, "students", b),
+    "/api/students/import": (b) => directory(db, req, "import", b),
+    "/api/students/status": (b) => directory(db, req, "status", b),
+    "/api/lecturers": (b) => directory(db, req, "lecturers", b),
+    "/api/allocations": (b) => directory(db, req, "allocations", b),
     "/api/units": (b) => academic(db, req, "units", b),
     "/api/programmes": (b) => academic(db, req, "programmes", b),
     "/api/register": (b) => register(db, b),

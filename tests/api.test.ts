@@ -66,7 +66,20 @@ test("register, approval, sign-in and session", async () => {
   const course = { orgUnitId: dep.id, code: "mth101", title: "Algebra", units: "3", level: "NCE I", category: "CORE", kind: "LECTURE" };
   assert.equal((await add("/api/courses", course)).status, 201);
   assert.equal((await add("/api/courses", course)).status, 409);
-  assert.equal((await call("/api/academics", undefined, cookie)).status, 200);
+  const csv = 'matricNo,fullName,programmeCode,level,admissionYear\r\ng/1,"Bello, Aisha",NCE-M,NCE I,2026\r\nG/2,Chidi Okafor,NCE-M,NCE I,2026';
+  assert.equal((await add("/api/students/import", { csv: csv + "\nG/3,X,NOPE,NCE I,2026" })).status, 400);
+  assert.equal((await add("/api/students/import", { csv })).added, 2); // the bad file saved nothing
+  assert.equal((await add("/api/students/import", { csv })).status, 400);
+  assert.equal((await add("/api/students/status", { matricNo: "G/1", status: "DEFERRED", reason: "Requested" })).status, 200);
+  const lec = await add("/api/lecturers", { staffNo: "S1", fullName: "Dr Musa", orgUnitId: dep.id });
+  assert.equal(lec.status, 201);
+  const view = (await (await call("/api/academics", undefined, cookie)).json()) as any;
+  const slot = { termId: view.terms[0].id, courseId: view.courses[0].id, lecturerId: lec.id };
+  assert.equal((await add("/api/allocations", slot)).status, 201);
+  assert.equal((await add("/api/allocations", { ...slot, courseId: "other" })).status, 400);
+  const found = (await (await call("/api/people?q=aisha", undefined, cookie)).json()) as any;
+  assert.equal(found.students[0].fullName, "Bello, Aisha");
+  assert.equal(found.total, 1);
   assert.equal((await call("/api/me", undefined, cookie)).status, 200);
   assert.equal((await call("/api/login", who)).status, 401); // code now required
   const code = totp(decode(key));
