@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { can } from "./rbac.ts";
+import { can, type Grant } from "./rbac.ts";
 import type { Db } from "./api.ts";
 
 const text = (v: unknown, max: number) => (typeof v === "string" && v.trim().length <= max ? v.trim() : "");
@@ -8,13 +8,17 @@ const PARENTS: Record<string, (string | null)[]> = {
   DEPARTMENT: [null, "CAMPUS", "FACULTY", "SCHOOL"],
 };
 
-/** Call inside the tenant transaction. */
-export async function structure(db: Db, institutionId: string, userId: string,
-  kind: "list" | "units" | "programmes", b: any): Promise<[number, unknown]> {
-  const grants = (await db.query(
+export async function grantsFor(db: Db, userId: string): Promise<Grant[]> {
+  return (await db.query(
     `SELECT r.permissions, u.path AS "unitPath", a."offeringId" FROM "RoleAssignment" a
      JOIN "Role" r ON r.id = a."roleId" LEFT JOIN "OrgUnit" u ON u.id = a."orgUnitId"
      WHERE a."userId" = $1`, [userId])).rows;
+}
+
+/** Call inside the tenant transaction. */
+export async function structure(db: Db, institutionId: string, userId: string,
+  kind: "list" | "units" | "programmes", b: any): Promise<[number, unknown]> {
+  const grants = await grantsFor(db, userId);
   const units = (await db.query('SELECT id, "parentId", type, name, code, path FROM "OrgUnit" ORDER BY name')).rows;
   const allowed = (path?: string) => can(grants, "structure.manage", { unitPath: path });
   if (kind === "list") {

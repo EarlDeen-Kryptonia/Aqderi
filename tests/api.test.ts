@@ -57,6 +57,16 @@ test("register, approval, sign-in and session", async () => {
   const prog = { parentId: dep.id, name: "Mathematics", code: "NCE-M", qualification: "NCE", levels: "NCE I, NCE II" };
   assert.equal((await add("/api/programmes", prog)).status, 201);
   assert.equal((await add("/api/programmes", { ...prog, code: "Z", parentId: "not-mine" })).status, 400);
+  const year = await add("/api/sessions", { name: "2026/2027", startsOn: "2026-10-01", endsOn: "2027-09-30" });
+  assert.equal(year.status, 201);
+  const term = { sessionId: year.id, name: "First semester", startsOn: "2026-10-05", endsOn: "2027-02-20" };
+  assert.equal((await add("/api/terms", term)).status, 201);
+  assert.equal((await add("/api/terms", { ...term, name: "Late", endsOn: "2028-01-01" })).status, 400);
+  assert.equal((await add("/api/terms", { ...term, name: "Bad", startsOn: "2026-02-30" })).status, 400);
+  const course = { orgUnitId: dep.id, code: "mth101", title: "Algebra", units: "3", level: "NCE I", category: "CORE", kind: "LECTURE" };
+  assert.equal((await add("/api/courses", course)).status, 201);
+  assert.equal((await add("/api/courses", course)).status, 409);
+  assert.equal((await call("/api/academics", undefined, cookie)).status, 200);
   assert.equal((await call("/api/me", undefined, cookie)).status, 200);
   assert.equal((await call("/api/login", who)).status, 401); // code now required
   const code = totp(decode(key));

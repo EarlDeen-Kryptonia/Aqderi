@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { hashPassword, verifyPassword, newSessionToken, hashToken, verifyTotp } from "./auth.ts";
 import { seal, open, base32 } from "./mfa.ts";
-import { structure } from "./structure.ts";
+import { structure, grantsFor } from "./structure.ts";
+import { academics, type Kind } from "./academics.ts";
 import { approve } from "./platform.ts";
 
 export type Ctx = { mfaKey: string; platformDb: Db };
@@ -111,13 +112,16 @@ async function mfa(db: Db, req: Request, path: string, b: any, ctx: Ctx) {
   });
 }
 
-async function academic(db: Db, req: Request, kind: "list" | "units" | "programmes", b: any) {
+async function academic(db: Db, req: Request, kind: "list" | "units" | "programmes" | Kind, b: any) {
   const s = await session(db, req);
   if (!s?.user.mfa) return json(401, { error: "Not signed in." });
   try {
-    return json(...(await withTenant(db, s.institutionId, () => structure(db, s.institutionId, s.user.id, kind, b))));
+    return json(...(await withTenant(db, s.institutionId, async () =>
+      kind === "list" || kind === "units" || kind === "programmes"
+        ? structure(db, s.institutionId, s.user.id, kind, b)
+        : academics(db, s.institutionId, s.user.id, await grantsFor(db, s.user.id), kind, b))));
   } catch (e: any) {
-    if (e.code === "23505") return json(409, { error: "That code is already used." });
+    if (e.code === "23505") return json(409, { error: "That code or name is already used." });
     throw e;
   }
 }
@@ -130,12 +134,16 @@ export async function handle(req: Request, db: Db, ctx: Ctx): Promise<Response> 
     return json(200, { id: s.user.id, name: s.user.name, email: s.user.email });
   }
   if (req.method === "GET" && url.pathname === "/api/structure") return academic(db, req, "list", {});
+  if (req.method === "GET" && url.pathname === "/api/academics") return academic(db, req, "academics", {});
   const routes: Record<string, (b: any) => Promise<Response>> = {
     "/api/logout": async () => {
       const s = await session(db, req);
       if (s) await withTenant(db, s.institutionId, async () => { await db.query('DELETE FROM "Session" WHERE "tokenHash"=$1', [s.hash]); });
       return json(200, { ok: true }, { "Set-Cookie": "__Host-session=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0" });
     },
+    "/api/sessions": (b) => academic(db, req, "sessions", b),
+    "/api/terms": (b) => academic(db, req, "terms", b),
+    "/api/courses": (b) => academic(db, req, "courses", b),
     "/api/units": (b) => academic(db, req, "units", b),
     "/api/programmes": (b) => academic(db, req, "programmes", b),
     "/api/register": (b) => register(db, b),

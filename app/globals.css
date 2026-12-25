@@ -24,3 +24,6 @@ li button { width: auto; margin: 0; }
 footer { font-size: .85rem; padding-bottom: 16px; }
 ul.tree li { display: block; }
 ul.tree ul { padding-left: 16px; }
+nav { display: flex; gap: 8px; }
+nav button { background: none; color: inherit; border: 1px solid var(--rule); }
+nav button[aria-pressed="true"] { border-bottom: 3px solid var(--margin); }
