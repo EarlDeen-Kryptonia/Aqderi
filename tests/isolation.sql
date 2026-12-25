@@ -43,3 +43,11 @@ DO $$ BEGIN
   EXCEPTION WHEN foreign_key_violation THEN NULL; END;
 END $$;
 \echo STRUCTURE ISOLATION PASSED
+RESET ROLE;
+DO $$ BEGIN
+  ASSERT NOT has_table_privilege('anon','public."PlatformAdmin"','SELECT'), 'anon can read admins';
+  ASSERT NOT has_function_privilege('anon','approve_institution(text,text)','EXECUTE'), 'anon can approve';
+  ASSERT (SELECT count(*) FROM pg_class c WHERE c.relnamespace='public'::regnamespace AND c.relkind='r'
+    AND has_table_privilege('anon', c.oid, 'SELECT')) = 0, 'anon can read a table';
+END $$;
+\echo PUBLIC API LOCKDOWN PASSED
