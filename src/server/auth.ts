@@ -1,9 +1,13 @@
 import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 
 const N = 2 ** 15; // 32 MiB per hash: fits the 128 MB Workers isolate
-const derive = (pw: string, salt: Buffer) =>
+export const localDerive = (pw: string, salt: Buffer) =>
   new Promise<Buffer>((ok, no) =>
     scrypt(pw, salt, 32, { N, r: 8, p: 3, maxmem: 256 * N * 8 }, (e, k) => (e ? no(e) : ok(k))));
+
+let derive = localDerive;
+/** The Worker moves hashing into a Durable Object; scripts and tests hash locally. */
+export const setDerive = (f: typeof localDerive) => { derive = f; };
 
 export async function hashPassword(pw: string): Promise<string> {
   if (pw.length < 12) throw new Error("Password must be at least 12 characters");

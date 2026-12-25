@@ -78,3 +78,5 @@ Testing runs at every phase, not only in phase 6.
 - Keep each tenant context and its queries in one transaction.
 - Memory is limited to 128 MB per isolate, so scrypt uses N=2^15, r=8, p=3. Load-test concurrent logins.
 - The API uses node-postgres directly; Prisma is kept for the schema.
+
+On the free plan, scrypt runs in a Durable Object (`Hasher`). Free plan limits suit a trial only; large CSV imports may exceed the 10 ms CPU limit.
