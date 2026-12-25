@@ -112,6 +112,11 @@ export async function handle(req: Request, db: Db, ctx: Ctx): Promise<Response> 
     return json(200, { id: s.user.id, name: s.user.name, email: s.user.email });
   }
   const routes: Record<string, (b: any) => Promise<Response>> = {
+    "/api/logout": async () => {
+      const s = await session(db, req);
+      if (s) await withTenant(db, s.institutionId, async () => { await db.query('DELETE FROM "Session" WHERE "tokenHash"=$1', [s.hash]); });
+      return json(200, { ok: true }, { "Set-Cookie": "__Host-session=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0" });
+    },
     "/api/register": (b) => register(db, b),
     "/api/login": (b) => login(db, b, ctx),
     "/api/mfa/setup": (b) => mfa(db, req, url.pathname, b, ctx),

@@ -72,7 +72,7 @@ Email provider, SMS gateway (sender ID approval takes lead time), Web Push, Pays
 Testing runs at every phase, not only in phase 6.
 
 ## 11. Hosting on Cloudflare (planned, not deployed)
-- Next.js on Workers through the OpenNext adapter; Workers Paid plan (the free plan's 10 ms CPU limit is too low for password hashing).
+- Next.js screens are exported as static files and served by the same Worker as the API; Workers Paid plan (the free plan's 10 ms CPU limit is too low for password hashing).
 - Database stays PostgreSQL (for example Supabase) through Hyperdrive. D1 is SQLite and has no row-level security.
 - **Hyperdrive query caching must be disabled.** Tenant filtering happens in RLS, not in the query text, so a cached result could be served to another institution.
 - Keep each tenant context and its queries in one transaction.

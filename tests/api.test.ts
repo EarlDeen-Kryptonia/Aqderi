@@ -45,5 +45,7 @@ test("register, approval, sign-in and session", async () => {
   const code = totp(decode(key));
   assert.equal((await call("/api/login", { ...who, code })).status, 200);
   assert.equal((await call("/api/login", { ...who, code })).status, 401); // no reuse
+  assert.equal((await call("/api/logout", {}, cookie)).status, 200);
+  assert.equal((await call("/api/me", undefined, cookie)).status, 401);
   await db.end(); await admin.end(); await owner.end();
 });

@@ -1,6 +1,7 @@
 {
   "name": "aqderi-api",
   "main": "src/worker.ts",
+  "assets": { "directory": "out" },
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   // Create with caching DISABLED and the aqderi_app database role, then paste the id.
