@@ -100,6 +100,32 @@ test("register, approval, sign-in and session", async () => {
   assert.equal((await call("/api/accounts/invite", { kind: "student", number: "G/1" }, s.cookie)).status, 403);
   const l = await enter("lecturer", "S1", "musa@gamma.test");
   assert.equal((await call("/api/my-courses", undefined, l.cookie)).status, 401); // MFA first
+
+  const key2 = ((await (await call("/api/mfa/setup", {}, l.cookie)).json()) as any).key;
+  assert.equal((await call("/api/mfa/confirm", { code: totp(decode(key2)) }, l.cookie)).status, 200);
+  const as = async (c: string, path: string, body?: object) => {
+    const r = await call(path, body, c);
+    return { status: r.status, ...((await r.json()) as any) };
+  };
+  await add("/api/students/status", { matricNo: "G/1", status: "ACTIVE", reason: "Returned" });
+  await add("/api/registrations", cls);
+  const one = await enter("student", "G/1", "aisha@gamma.test");
+  const started = await as(l.cookie, "/api/classes", { termId: slot.termId, courseId: slot.courseId });
+  assert.equal(started.status, 201);
+  const id = { sessionId: started.sessionId };
+  assert.equal((await as(s.cookie, "/api/classes/live", id)).status, 403);
+  const { code: pin } = await as(l.cookie, "/api/classes/live", id);
+  const wrong = pin === "000000" ? "111111" : "000000";
+  assert.equal((await as(s.cookie, "/api/attend", { code: wrong, deviceId: "phone-a" })).status, 400);
+  assert.equal((await as(s.cookie, "/api/attend", { code: pin, deviceId: "phone-a" })).state, "CONFIRMED");
+  assert.equal((await as(s.cookie, "/api/attend", { code: pin, deviceId: "phone-a" })).status, 409);
+  assert.equal((await as(one.cookie, "/api/attend", { code: pin, deviceId: "phone-a" })).state, "PENDING"); // shared phone
+  const mark = { ...id, matricNo: "G/1", status: "ABSENT", reason: "Not in the room" };
+  assert.equal((await as(l.cookie, "/api/classes/mark", mark)).status, 200);
+  assert.equal((await as(l.cookie, "/api/classes/end", id)).status, 200);
+  assert.equal((await as(one.cookie, "/api/attend", { code: pin, deviceId: "x" })).status, 404);
+  assert.equal((await as(s.cookie, "/api/my-attendance")).courses[0].attended, 1);
+  assert.equal((await as(one.cookie, "/api/my-attendance")).courses[0].attended, 0);
   assert.equal((await call("/api/me", undefined, cookie)).status, 200);
   assert.equal((await call("/api/login", who)).status, 401); // code now required
   const code = totp(decode(key));

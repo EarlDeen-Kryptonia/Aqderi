@@ -66,11 +66,11 @@ export async function activate(db: Db, inst: string, b: any): Promise<[number, u
 /** Only the caller's own courses. */
 export async function myCourses(db: Db, userId: string) {
   return (await db.query(
-    `SELECT c.code, c.title, t.name AS term, NULL::int AS students FROM "Student" s
+    `SELECT c.id AS "courseId", t.id AS "termId", c.code, c.title, t.name AS term, NULL::int AS students FROM "Student" s
        JOIN "Registration" r ON r."studentId"=s.id JOIN "Course" c ON c.id=r."courseId" JOIN "Term" t ON t.id=r."termId"
        WHERE s."userId"=$1
      UNION ALL
-     SELECT c.code, c.title, t.name, (SELECT count(*)::int FROM "Registration" r WHERE r."termId"=a."termId" AND r."courseId"=a."courseId")
+     SELECT c.id, t.id, c.code, c.title, t.name, (SELECT count(*)::int FROM "Registration" r WHERE r."termId"=a."termId" AND r."courseId"=a."courseId")
        FROM "Lecturer" l JOIN "Allocation" a ON a."lecturerId"=l.id JOIN "Course" c ON c.id=a."courseId" JOIN "Term" t ON t.id=a."termId"
-       WHERE l."userId"=$1 ORDER BY 1`, [userId])).rows;
+       WHERE l."userId"=$1 ORDER BY 3`, [userId])).rows;
 }

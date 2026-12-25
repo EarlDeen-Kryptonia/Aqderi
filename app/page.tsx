@@ -137,7 +137,7 @@ export default function Page() {
 
       {view === "home" && <section>
         <h2>Welcome, {name}</h2>
-        {kind !== "admin" ? <Mine api={api} /> : <><nav>{(["structure", "academics", "people"] as const).map((t) =>
+        {kind !== "admin" ? <Mine api={api} student={kind === "student"} /> : <><nav>{(["structure", "academics", "people"] as const).map((t) =>
           <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)}>{{ structure: "Structure", academics: "Courses", people: "People" }[t]}</button>)}</nav>
         {tab === "structure" ? <Structure api={api} /> : tab === "academics" ? <Academics api={api} /> : <People api={api} />}</>}
         <button disabled={busy} onClick={() => run(async () => { await api("/api/logout", {}); go("signin"); })}>Sign out</button>

@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { hashPassword, verifyPassword, newSessionToken, hashToken, verifyTotp } from "./auth.ts";
 import { seal, open, base32 } from "./mfa.ts";
 import { structure, grantsFor } from "./structure.ts";
+import { attendance, type AttendKind } from "./attendance.ts";
 import { manage, activate, myCourses, kindOf } from "./accounts.ts";
 import { people, type PeopleKind } from "./people.ts";
 import { academics, type Kind } from "./academics.ts";
@@ -162,6 +163,12 @@ async function join(db: Db, b: any) {
   }
 }
 
+async function classes(db: Db, req: Request, kind: AttendKind, b: any) {
+  const s = await session(db, req);
+  if (!s?.user.mfa) return json(401, { error: "Not signed in." });
+  return json(...(await withTenant(db, s.institutionId, () => attendance(db, s.institutionId, s.user.id, kind, b))));
+}
+
 export async function handle(req: Request, db: Db, ctx: Ctx): Promise<Response> {
   const url = new URL(req.url);
   if (req.method === "GET" && url.pathname === "/api/me") {
@@ -174,6 +181,7 @@ export async function handle(req: Request, db: Db, ctx: Ctx): Promise<Response> 
   if (req.method === "GET" && url.pathname === "/api/academics") return academic(db, req, "academics", {});
   if (req.method === "GET" && url.pathname === "/api/people") return directory(db, req, "list", { q: url.searchParams.get("q") ?? "" });
   if (req.method === "GET" && url.pathname === "/api/my-courses") return accounts(db, req, "mine", {});
+  if (req.method === "GET" && url.pathname === "/api/my-attendance") return classes(db, req, "mine", {});
   const routes: Record<string, (b: any) => Promise<Response>> = {
     "/api/logout": async () => {
       const s = await session(db, req);
@@ -191,6 +199,11 @@ export async function handle(req: Request, db: Db, ctx: Ctx): Promise<Response> 
     "/api/activate": (b) => join(db, b),
     "/api/accounts/invite": (b) => accounts(db, req, "invite", b),
     "/api/registrations": (b) => accounts(db, req, "register", b),
+    "/api/classes": (b) => classes(db, req, "start", b),
+    "/api/classes/live": (b) => classes(db, req, "live", b),
+    "/api/classes/end": (b) => classes(db, req, "end", b),
+    "/api/classes/mark": (b) => classes(db, req, "mark", b),
+    "/api/attend": (b) => classes(db, req, "attend", b),
     "/api/units": (b) => academic(db, req, "units", b),
     "/api/programmes": (b) => academic(db, req, "programmes", b),
     "/api/register": (b) => register(db, b),
