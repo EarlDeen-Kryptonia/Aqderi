@@ -3,8 +3,9 @@ import { FormEvent, useEffect, useState } from "react";
 import Structure from "./structure";
 import Academics from "./academics";
 import People from "./people";
+import Mine from "./mine";
 
-type View = "signin" | "register" | "setup" | "codes" | "home" | "platform";
+type View = "signin" | "register" | "setup" | "activate" | "codes" | "home" | "platform";
 type Pending = { slug: string; name: string; type: string };
 const TYPES = [["UNIVERSITY", "University"], ["POLYTECHNIC", "Polytechnic"],
   ["COLLEGE_OF_EDUCATION", "College of Education"], ["MONOTECHNIC", "Monotechnic"], ["OTHER", "Other"]];
@@ -31,11 +32,12 @@ export default function Page() {
   const [name, setName] = useState("");
   const [mfa, setMfa] = useState<{ key: string; uri: string }>();
   const [tab, setTab] = useState<"structure" | "academics" | "people">("structure");
+  const [kind, setKind] = useState("admin");
   const [codes, setCodes] = useState<string[]>([]);
   const [pending, setPending] = useState<Pending[]>();
 
   const go = (v: View) => { setView(v); setError(""); setNote(""); setPending(undefined); };
-  const signedIn = async () => { setName((await api("/api/me")).name); go("home"); };
+  const signedIn = async () => { const me = await api("/api/me"); setName(me.name); setKind(me.kind); go("home"); };
 
   useEffect(() => {
     if (location.hash === "#platform") setView("platform");
@@ -66,6 +68,11 @@ export default function Page() {
     go("signin");
     setNote("Registration sent. You can sign in once your institution is approved.");
   });
+  const activate = form(async (d) => {
+    await api("/api/activate", d);
+    go("signin");
+    setNote("Account created. Sign in with your email and new password.");
+  });
   const confirm = form(async (d) => { setCodes((await api("/api/mfa/confirm", d)).recoveryCodes); go("codes"); });
   const platform = form(async ({ email, password, code }, slug) => {
     const res = await api("/api/platform/approve", { email, password, code, slug });
@@ -88,6 +95,17 @@ export default function Page() {
           hint="Leave empty if you haven’t set up an authenticator app yet." />
         <button disabled={busy}>Sign in</button>
         <button type="button" className="link" onClick={() => go("register")}>Register your institution</button>
+        <button type="button" className="link" onClick={() => go("activate")}>I have an activation code</button>
+      </form>}
+
+      {view === "activate" && <form key="activate" onSubmit={activate}>
+        <h2>Activate your account</h2>
+        <Field label="Institution short name" name="slug" />
+        <Field label="Activation code" name="code" maxLength={16} />
+        <Field label="Email" name="email" type="email" />
+        <Field label="New password" name="password" type="password" minLength={12} maxLength={128} autoComplete="new-password" hint="At least 12 characters." />
+        <button disabled={busy}>Activate account</button>
+        <button type="button" className="link" onClick={() => go("signin")}>Back to sign in</button>
       </form>}
 
       {view === "register" && <form key="register" onSubmit={register}>
@@ -119,9 +137,9 @@ export default function Page() {
 
       {view === "home" && <section>
         <h2>Welcome, {name}</h2>
-        <nav>{(["structure", "academics", "people"] as const).map((t) =>
+        {kind !== "admin" ? <Mine api={api} /> : <><nav>{(["structure", "academics", "people"] as const).map((t) =>
           <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)}>{{ structure: "Structure", academics: "Courses", people: "People" }[t]}</button>)}</nav>
-        {tab === "structure" ? <Structure api={api} /> : tab === "academics" ? <Academics api={api} /> : <People api={api} />}
+        {tab === "structure" ? <Structure api={api} /> : tab === "academics" ? <Academics api={api} /> : <People api={api} />}</>}
         <button disabled={busy} onClick={() => run(async () => { await api("/api/logout", {}); go("signin"); })}>Sign out</button>
       </section>}
 

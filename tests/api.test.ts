@@ -80,6 +80,26 @@ test("register, approval, sign-in and session", async () => {
   const found = (await (await call("/api/people?q=aisha", undefined, cookie)).json()) as any;
   assert.equal(found.students[0].fullName, "Bello, Aisha");
   assert.equal(found.total, 1);
+
+  const cls = { termId: slot.termId, courseId: slot.courseId, programmeId: found.programmes[0].id, level: "NCE I" };
+  assert.equal((await add("/api/registrations", cls)).registered, 1); // G/1 is deferred
+  const enter = async (kind: string, number: string, email: string) => {
+    const { code } = await add("/api/accounts/invite", { kind, number });
+    const body = { slug: "gamma", code, email, password: "another long password" };
+    assert.equal((await call("/api/activate", body)).status, 201);
+    assert.equal((await call("/api/activate", body)).status, 400); // single use
+    const res = await call("/api/login", body.slug ? { slug: "gamma", email, password: body.password } : body);
+    return { res, cookie: res.headers.get("Set-Cookie")!.split(";")[0] };
+  };
+  const s = await enter("student", "g/2", "chidi@gamma.test");
+  assert.equal(((await s.res.json()) as any).mfaSetupRequired, false);
+  const mine = (await (await call("/api/my-courses", undefined, s.cookie)).json()) as any;
+  assert.equal(mine.courses.length, 1);
+  assert.equal((await call("/api/people", undefined, s.cookie)).status, 403);
+  assert.equal((await call("/api/academics", undefined, s.cookie)).status, 403);
+  assert.equal((await call("/api/accounts/invite", { kind: "student", number: "G/1" }, s.cookie)).status, 403);
+  const l = await enter("lecturer", "S1", "musa@gamma.test");
+  assert.equal((await call("/api/my-courses", undefined, l.cookie)).status, 401); // MFA first
   assert.equal((await call("/api/me", undefined, cookie)).status, 200);
   assert.equal((await call("/api/login", who)).status, 401); // code now required
   const code = totp(decode(key));

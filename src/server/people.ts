@@ -26,7 +26,8 @@ export async function people(db: Db, institutionId: string, userId: string, gran
     const allocations = (await db.query(
       `SELECT c.code, t.name AS term, l."fullName" FROM "Allocation" a JOIN "Course" c ON c.id = a."courseId"
        JOIN "Term" t ON t.id = a."termId" JOIN "Lecturer" l ON l.id = a."lecturerId" ORDER BY c.code`)).rows;
-    return [200, { students, total: students[0]?.total ?? 0, lecturers, allocations }];
+    const programmes = (await db.query('SELECT id, name FROM "Programme" ORDER BY name')).rows;
+    return [200, { programmes, students, total: students[0]?.total ?? 0, lecturers, allocations }];
   }
 
   if (kind === "students" || kind === "import") {

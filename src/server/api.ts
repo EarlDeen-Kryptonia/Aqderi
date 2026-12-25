@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { hashPassword, verifyPassword, newSessionToken, hashToken, verifyTotp } from "./auth.ts";
 import { seal, open, base32 } from "./mfa.ts";
 import { structure, grantsFor } from "./structure.ts";
+import { manage, activate, myCourses, kindOf } from "./accounts.ts";
 import { people, type PeopleKind } from "./people.ts";
 import { academics, type Kind } from "./academics.ts";
 import { approve } from "./platform.ts";
@@ -67,16 +68,18 @@ async function login(db: Db, b: any, ctx: Ctx) {
   const ok = await verifyPassword(password, user?.passwordHash ?? (await (dummy ??= hashPassword("not-a-real-password"))));
   if (!user || !ok) return fail();
   const enrolled = user.mfaStep !== null;
+  // MFA is required for staff. Students sign in with a password.
+  const student = (await withTenant(db, id, () => kindOf(db, user.id))) === "student";
   if (enrolled && !(await withTenant(db, id, () => useCode(db, user.id, user.mfaSecretEnc, b.code, ctx.mfaKey))))
     return fail();
   const { token, tokenHash } = newSessionToken();
   await withTenant(db, id, async () => {
     await db.query(`INSERT INTO "Session" VALUES ($1,$2,$3, now() at time zone 'utc' + interval '8 hours', $4)`,
-      [tokenHash, id, user.id, enrolled]);
+      [tokenHash, id, user.id, enrolled || student]);
     await db.query(`INSERT INTO "AuditLog"(id,"institutionId","actorId",action,entity,"entityId")
       VALUES (gen_random_uuid()::text,$1,$2,$3,'User',$2)`, [id, user.id, enrolled ? "auth.login" : "auth.password"]);
   });
-  return json(200, { ok: true, mfaSetupRequired: !enrolled }, {
+  return json(200, { ok: true, mfaSetupRequired: !enrolled && !student }, {
     "Set-Cookie": `__Host-session=${id}.${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=28800`,
   });
 }
@@ -139,16 +142,38 @@ async function directory(db: Db, req: Request, kind: PeopleKind, b: any) {
   }
 }
 
+async function accounts(db: Db, req: Request, kind: "invite" | "register" | "mine", b: any) {
+  const s = await session(db, req);
+  if (!s?.user.mfa) return json(401, { error: "Not signed in." });
+  return withTenant(db, s.institutionId, async () => kind === "mine"
+    ? json(200, { courses: await myCourses(db, s.user.id) })
+    : json(...(await manage(db, s.institutionId, s.user.id, await grantsFor(db, s.user.id), kind, b))));
+}
+
+async function join(db: Db, b: any) {
+  const id = (await db.query("SELECT resolve_institution($1) AS id", [String(b.slug).slice(0, 40)])).rows[0].id;
+  if (!id) return json(400, { error: "That code is wrong or has expired." });
+  try {
+    return json(...(await withTenant(db, id, () => activate(db, id, b))));
+  } catch (e: any) {
+    if (e.code === "EMAIL") return json(400, { error: "Use the email address your institution has for you." });
+    if (e.code === "23505") return json(409, { error: "That email already has an account." });
+    throw e;
+  }
+}
+
 export async function handle(req: Request, db: Db, ctx: Ctx): Promise<Response> {
   const url = new URL(req.url);
   if (req.method === "GET" && url.pathname === "/api/me") {
     const s = await session(db, req);
     if (!s?.user.mfa) return json(401, { error: "Not signed in." });
-    return json(200, { id: s.user.id, name: s.user.name, email: s.user.email });
+    const kind = await withTenant(db, s.institutionId, () => kindOf(db, s.user.id));
+    return json(200, { id: s.user.id, name: s.user.name, email: s.user.email, kind });
   }
   if (req.method === "GET" && url.pathname === "/api/structure") return academic(db, req, "list", {});
   if (req.method === "GET" && url.pathname === "/api/academics") return academic(db, req, "academics", {});
   if (req.method === "GET" && url.pathname === "/api/people") return directory(db, req, "list", { q: url.searchParams.get("q") ?? "" });
+  if (req.method === "GET" && url.pathname === "/api/my-courses") return accounts(db, req, "mine", {});
   const routes: Record<string, (b: any) => Promise<Response>> = {
     "/api/logout": async () => {
       const s = await session(db, req);
@@ -163,6 +188,9 @@ export async function handle(req: Request, db: Db, ctx: Ctx): Promise<Response> 
     "/api/students/status": (b) => directory(db, req, "status", b),
     "/api/lecturers": (b) => directory(db, req, "lecturers", b),
     "/api/allocations": (b) => directory(db, req, "allocations", b),
+    "/api/activate": (b) => join(db, b),
+    "/api/accounts/invite": (b) => accounts(db, req, "invite", b),
+    "/api/registrations": (b) => accounts(db, req, "register", b),
     "/api/units": (b) => academic(db, req, "units", b),
     "/api/programmes": (b) => academic(db, req, "programmes", b),
     "/api/register": (b) => register(db, b),

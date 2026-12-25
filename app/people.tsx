@@ -26,7 +26,7 @@ export default function People({ api }: { api: Api }) {
       setBusy(true);
       try {
         const res = await api(path, body ? await body(f) : Object.fromEntries(f));
-        el.reset(); setMessage({ error: "", note: res.added ? `Students added: ${res.added}` : "Saved." }); await load();
+        el.reset(); setMessage({ error: "", note: res.code ? `Activation code: ${res.code}. Give it only to that person. It lasts 14 days.` : res.registered ? `Students registered: ${res.registered}` : res.added ? `Students added: ${res.added}` : "Saved." }); await load();
       } catch (err) { fail(err as Error); }
       setBusy(false);
     }}><h2>{title}</h2>{fields}<button disabled={busy}>{title}</button></form>
@@ -55,6 +55,14 @@ export default function People({ api }: { api: Api }) {
         <Input label="Matric number" name="matricNo" />
         <Pick label="New status" name="status" items={STATUS.map((s) => [s, s.toLowerCase()])} />
         <Input label="Reason" name="reason" /></>)}
+      {form("Create activation code", "/api/accounts/invite", <>
+        <Pick label="For" name="kind" items={[["student", "Student"], ["lecturer", "Lecturer"]]} />
+        <Input label="Matric or staff number" name="number" /></>)}
+      {form("Register a class", "/api/registrations", <>
+        <Pick label="Semester" name="termId" items={academic.terms.map((t: any) => [t.id, `${academic.sessions.find((s: any) => s.id === t.sessionId)?.name} ${t.name}`])} />
+        <Pick label="Course" name="courseId" items={academic.courses.map((c: any) => [c.id, `${c.code} ${c.title}`])} />
+        <Pick label="Programme" name="programmeId" items={data.programmes.map((p: any) => [p.id, p.name])} />
+        <Input label="Level" name="level" /></>)}
       <h2>Lecturers</h2>
       <ul className="tree">{data.lecturers.map((l: any) => <li key={l.id}>{l.fullName}<small>{l.staffNo}</small></li>)}</ul>
       {form("Add lecturer", "/api/lecturers", <>
