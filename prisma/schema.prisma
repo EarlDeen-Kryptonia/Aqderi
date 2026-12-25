@@ -31,6 +31,7 @@ model PlatformAdmin {
   email        String @unique
   passwordHash String
   mfaSecretEnc String
+  mfaStep      Int?
 }
 
 model User {
@@ -40,6 +41,7 @@ model User {
   name          String
   passwordHash  String
   mfaSecretEnc  String?
+  mfaStep       Int?
   active        Boolean          @default(true)
   institution   Institution      @relation(fields: [institutionId], references: [id])
   assignments   RoleAssignment[]
@@ -107,6 +109,7 @@ model Session {
   institutionId String
   userId        String
   expiresAt     DateTime
+  mfa           Boolean  @default(false)
   institution   Institution @relation(fields: [institutionId], references: [id])
   user          User        @relation(fields: [institutionId, userId], references: [institutionId, id])
   @@index([institutionId, userId])

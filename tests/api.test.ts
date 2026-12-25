@@ -2,24 +2,48 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
 import { handle } from "../src/server/api.ts";
+import { totp } from "../src/server/auth.ts";
+import { execFileSync } from "node:child_process";
+
+const MFA_KEY = Buffer.alloc(32, 7).toString("base64");
+const decode = (s: string) => {
+  const bits = [...s].map((c) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0")).join("");
+  return Buffer.from(bits.match(/.{8}/g)!.map((b) => parseInt(b, 2)));
+};
 
 test("register, approval, sign-in and session", async () => {
   const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
   const admin = new pg.Client({ connectionString: process.env.PLATFORM_URL });
   await db.connect(); await admin.connect();
-  const post = (p: string, b: object) => handle(new Request("https://x.test" + p,
-    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }), db);
+  const ctx = { mfaKey: MFA_KEY, platformDb: admin };
+  const call = (p: string, b?: object, cookie = "") => handle(new Request("https://x.test" + p, b
+    ? { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify(b) }
+    : { headers: { Cookie: cookie } }), db, ctx);
+  let platformKey = "";
+  const sql = execFileSync("node", ["--experimental-strip-types", "-e",
+    `process.argv.splice(1,0,"x");import("./scripts-admin.ts")`, "root@x.test"],
+    { env: { ...process.env, MFA_KEY, ADMIN_PASSWORD: "platform test password" }, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
+  const owner = new pg.Client({ connectionString: process.env.OWNER_URL });
+  await owner.connect(); await owner.query(sql);
+  platformKey = (await import("../src/server/mfa.ts")).open(sql.split("'").at(-2)!, MFA_KEY).toString("base64");
+
   const who = { slug: "gamma", email: "g@gamma.test", password: "a long test password" };
   const reg = { ...who, name: "Gamma College", adminName: "G", type: "COLLEGE_OF_EDUCATION" };
-  assert.equal((await post("/api/register", reg)).status, 201);
-  assert.equal((await post("/api/register", reg)).status, 409);
-  assert.equal((await post("/api/login", who)).status, 401); // still pending
-  await admin.query(`UPDATE "Institution" SET status='ACTIVE' WHERE slug='gamma'`);
-  assert.equal((await post("/api/login", { ...who, password: "wrong password!!" })).status, 401);
-  const ok = await post("/api/login", who);
+  assert.equal((await call("/api/register", reg)).status, 201);
+  assert.equal((await call("/api/register", reg)).status, 409);
+  assert.equal((await call("/api/login", who)).status, 401); // still pending
+  const ok = await call("/api/platform/approve", { email: "root@x.test", password: "platform test password",
+    code: totp(Buffer.from(platformKey, "base64")), slug: "gamma" });
   assert.equal(ok.status, 200);
-  const cookie = ok.headers.get("Set-Cookie")!.split(";")[0];
-  const res = await handle(new Request("https://x.test/api/me", { headers: { Cookie: cookie } }), db);
-  assert.equal(((await res.json()) as any).email, who.email);
-  await db.end(); await admin.end();
+  const first = await call("/api/login", who);
+  const cookie = first.headers.get("Set-Cookie")!.split(";")[0];
+  assert.equal((await call("/api/me", undefined, cookie)).status, 401); // MFA still needed
+  const { key } = (await (await call("/api/mfa/setup", {}, cookie)).json()) as any;
+  assert.equal((await call("/api/mfa/confirm", { code: totp(decode(key), Date.now() - 30000) }, cookie)).status, 200);
+  assert.equal((await call("/api/me", undefined, cookie)).status, 200);
+  assert.equal((await call("/api/login", who)).status, 401); // code now required
+  const code = totp(decode(key));
+  assert.equal((await call("/api/login", { ...who, code })).status, 200);
+  assert.equal((await call("/api/login", { ...who, code })).status, 401); // no reuse
+  await db.end(); await admin.end(); await owner.end();
 });

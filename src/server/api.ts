@@ -1,5 +1,9 @@
-import { hashPassword, verifyPassword, newSessionToken, hashToken } from "./auth.ts";
+import { randomBytes } from "node:crypto";
+import { hashPassword, verifyPassword, newSessionToken, hashToken, verifyTotp } from "./auth.ts";
+import { seal, open, base32 } from "./mfa.ts";
+import { approve } from "./platform.ts";
 
+export type Ctx = { mfaKey: string; platformDb: Db };
 export type Db = { query(sql: string, params?: unknown[]): Promise<{ rows: any[] }> };
 
 /** db must be a single connection, not a pool, so the transaction stays on it. */
@@ -38,43 +42,87 @@ async function register(db: Db, b: any) {
   return json(201, { status: "PENDING" });
 }
 
-async function login(db: Db, b: any) {
+// Accepts each TOTP time step once.
+async function useCode(db: Db, userId: string, sealed: string, code: unknown, key: string) {
+  const step = verifyTotp(open(sealed, key), String(code));
+  return step !== null && (await db.query(
+    'UPDATE "User" SET "mfaStep"=$1 WHERE id=$2 AND ("mfaStep" IS NULL OR "mfaStep"<$1) RETURNING id',
+    [step, userId])).rows.length === 1;
+}
+
+async function login(db: Db, b: any, ctx: Ctx) {
   const fail = () => json(401, { error: "Sign-in failed." });
   const password = str(b.password, 128) && (b.password as string);
   if (!password) return fail();
   const id = (await db.query("SELECT resolve_institution($1) AS id", [str(b.slug, 40)])).rows[0].id;
   const user = id && (await withTenant(db, id, async () => (await db.query(
-    'SELECT id, "passwordHash" FROM "User" WHERE email = $1 AND active', [str(b.email).toLowerCase()])).rows[0]));
+    'SELECT id, "passwordHash", "mfaSecretEnc", "mfaStep" FROM "User" WHERE email = $1 AND active', [str(b.email).toLowerCase()])).rows[0]));
   // Always verify something, so timing does not reveal which accounts exist.
   const ok = await verifyPassword(password, user?.passwordHash ?? (await (dummy ??= hashPassword("not-a-real-password"))));
   if (!user || !ok) return fail();
+  const enrolled = user.mfaStep !== null;
+  if (enrolled && !(await withTenant(db, id, () => useCode(db, user.id, user.mfaSecretEnc, b.code, ctx.mfaKey))))
+    return fail();
   const { token, tokenHash } = newSessionToken();
   await withTenant(db, id, async () => {
-    await db.query(`INSERT INTO "Session" VALUES ($1,$2,$3, now() at time zone 'utc' + interval '8 hours')`, [tokenHash, id, user.id]);
+    await db.query(`INSERT INTO "Session" VALUES ($1,$2,$3, now() at time zone 'utc' + interval '8 hours', $4)`,
+      [tokenHash, id, user.id, enrolled]);
     await db.query(`INSERT INTO "AuditLog"(id,"institutionId","actorId",action,entity,"entityId")
-      VALUES (gen_random_uuid()::text,$1,$2,'auth.login','User',$2)`, [id, user.id]);
+      VALUES (gen_random_uuid()::text,$1,$2,$3,'User',$2)`, [id, user.id, enrolled ? "auth.login" : "auth.password"]);
   });
-  return json(200, { ok: true }, {
+  return json(200, { ok: true, mfaSetupRequired: !enrolled }, {
     "Set-Cookie": `__Host-session=${id}.${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=28800`,
   });
 }
 
-async function me(db: Db, req: Request) {
+async function session(db: Db, req: Request) {
   const m = /(?:^|; )__Host-session=([\w-]+)\.([\w-]+)/.exec(req.headers.get("Cookie") ?? "");
-  const user = m && (await withTenant(db, m[1], async () => (await db.query(
-    `SELECT u.id, u.name, u.email FROM "Session" s JOIN "User" u ON u.id = s."userId"
-     WHERE s."tokenHash" = $1 AND s."expiresAt" > now() at time zone 'utc' AND u.active`, [hashToken(m[2])])).rows[0]));
-  return user ? json(200, user) : json(401, { error: "Not signed in." });
+  if (!m) return null;
+  const hash = hashToken(m[2]);
+  const user = await withTenant(db, m[1], async () => (await db.query(
+    `SELECT u.id, u.name, u.email, u."mfaSecretEnc", u."mfaStep", s.mfa FROM "Session" s JOIN "User" u ON u.id = s."userId"
+     WHERE s."tokenHash" = $1 AND s."expiresAt" > now() at time zone 'utc' AND u.active`, [hash])).rows[0]);
+  return user ? { institutionId: m[1], hash, user } : null;
 }
 
-export async function handle(req: Request, db: Db): Promise<Response> {
+async function mfa(db: Db, req: Request, path: string, b: any, ctx: Ctx) {
+  const s = await session(db, req);
+  // Only an account without confirmed MFA may enrol.
+  if (!s || s.user.mfaStep !== null) return json(401, { error: "Sign in again." });
+  return withTenant(db, s.institutionId, async () => {
+    if (path === "/api/mfa/setup") {
+      const secret = randomBytes(20);
+      await db.query('UPDATE "User" SET "mfaSecretEnc"=$1 WHERE id=$2', [seal(secret, ctx.mfaKey), s.user.id]);
+      const key = base32(secret);
+      return json(200, { key, uri: `otpauth://totp/Aqderi:${encodeURIComponent(s.user.email)}?secret=${key}&issuer=Aqderi` });
+    }
+    if (!s.user.mfaSecretEnc || !(await useCode(db, s.user.id, s.user.mfaSecretEnc, b.code, ctx.mfaKey)))
+      return json(401, { error: "Wrong code." });
+    await db.query('DELETE FROM "Session" WHERE "userId"=$1 AND "tokenHash"<>$2', [s.user.id, s.hash]);
+    await db.query('UPDATE "Session" SET mfa=true WHERE "tokenHash"=$1', [s.hash]);
+    return json(200, { ok: true });
+  });
+}
+
+export async function handle(req: Request, db: Db, ctx: Ctx): Promise<Response> {
   const url = new URL(req.url);
-  if (req.method === "GET" && url.pathname === "/api/me") return me(db, req);
-  const route = req.method === "POST" && ({ "/api/register": register, "/api/login": login } as const)[url.pathname as "/api/login"];
+  if (req.method === "GET" && url.pathname === "/api/me") {
+    const s = await session(db, req);
+    if (!s?.user.mfa) return json(401, { error: "Not signed in." });
+    return json(200, { id: s.user.id, name: s.user.name, email: s.user.email });
+  }
+  const routes: Record<string, (b: any) => Promise<Response>> = {
+    "/api/register": (b) => register(db, b),
+    "/api/login": (b) => login(db, b, ctx),
+    "/api/mfa/setup": (b) => mfa(db, req, url.pathname, b, ctx),
+    "/api/mfa/confirm": (b) => mfa(db, req, url.pathname, b, ctx),
+    "/api/platform/approve": async (b) => json(...(await approve(ctx.platformDb, b, ctx.mfaKey))),
+  };
+  const route = req.method === "POST" && routes[url.pathname];
   if (!route) return json(404, { error: "Not found." });
   const origin = req.headers.get("Origin");
   if ((origin && origin !== url.origin) || !req.headers.get("Content-Type")?.startsWith("application/json"))
     return json(403, { error: "Request refused." });
   const body = await req.json().catch(() => null);
-  return body && typeof body === "object" ? route(db, body) : json(400, { error: "Invalid JSON." });
+  return body && typeof body === "object" ? route(body) : json(400, { error: "Invalid JSON." });
 }
