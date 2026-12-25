@@ -7,8 +7,8 @@
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   // Create with caching DISABLED and the aqderi_app database role, then paste the id.
-  "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "REPLACE_ME" },
-    { "binding": "PLATFORM_HYPERDRIVE", "id": "REPLACE_ME" }],
+  "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "aaf92346e04748328f0b1905eaab41c8" },
+    { "binding": "PLATFORM_HYPERDRIVE", "id": "44093df807a84b999f5b6a14d3e9c6bd" }],
   // Per IP. A campus often shares one IP, so tune before launch.
   "ratelimits": [{ "name": "LIMITER", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } }]
 }
