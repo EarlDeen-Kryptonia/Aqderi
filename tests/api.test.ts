@@ -39,7 +39,24 @@ test("register, approval, sign-in and session", async () => {
   const cookie = first.headers.get("Set-Cookie")!.split(";")[0];
   assert.equal((await call("/api/me", undefined, cookie)).status, 401); // MFA still needed
   const { key } = (await (await call("/api/mfa/setup", {}, cookie)).json()) as any;
-  assert.equal((await call("/api/mfa/confirm", { code: totp(decode(key), Date.now() - 30000) }, cookie)).status, 200);
+  const done = await call("/api/mfa/confirm", { code: totp(decode(key), Date.now() - 30000) }, cookie);
+  const { recoveryCodes } = (await done.json()) as any;
+  const recover = { ...who, code: recoveryCodes[0] };
+  assert.equal((await call("/api/login", recover)).status, 200);
+  assert.equal((await call("/api/login", recover)).status, 401); // single use
+
+  const add = async (path: string, body: object) => {
+    const r = await call(path, body, cookie);
+    return { status: r.status, ...((await r.json()) as any) };
+  };
+  const fac = await add("/api/units", { type: "SCHOOL", name: "Sciences", code: "SCI" });
+  const dep = await add("/api/units", { type: "DEPARTMENT", name: "Maths", code: "MTH", parentId: fac.id });
+  assert.equal(dep.status, 201);
+  assert.equal((await add("/api/units", { type: "CAMPUS", name: "X", code: "X", parentId: dep.id })).status, 400);
+  assert.equal((await add("/api/units", { type: "SCHOOL", name: "Again", code: "sci" })).status, 409);
+  const prog = { parentId: dep.id, name: "Mathematics", code: "NCE-M", qualification: "NCE", levels: "NCE I, NCE II" };
+  assert.equal((await add("/api/programmes", prog)).status, 201);
+  assert.equal((await add("/api/programmes", { ...prog, code: "Z", parentId: "not-mine" })).status, 400);
   assert.equal((await call("/api/me", undefined, cookie)).status, 200);
   assert.equal((await call("/api/login", who)).status, 401); // code now required
   const code = totp(decode(key));

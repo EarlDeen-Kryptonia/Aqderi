@@ -30,3 +30,16 @@ END $$;
 RESET ROLE; SET ROLE aqderi_app;
 DO $$ BEGIN ASSERT resolve_institution('alpha') IS NOT NULL, 'approved must resolve'; END $$;
 \echo ISOLATION TESTS PASSED
+SELECT resolve_institution('alpha') AS a \gset
+SELECT set_config('app.institution_id', :'a', false);
+INSERT INTO "OrgUnit"(id,"institutionId",type,name,code,path) VALUES ('u1', :'a','SCHOOL','S','S','/u1/');
+INSERT INTO "Programme" VALUES ('p1', :'a','u1','P','P','ND','{ND I}');
+SELECT set_config('app.institution_id', current_setting('test.b'), false);
+DO $$ BEGIN
+  ASSERT (SELECT count(*) FROM "Programme") = 0, 'programme leaked across tenants';
+  BEGIN
+    INSERT INTO "Programme" VALUES ('p2', current_setting('test.b'),'u1','Q','Q','ND','{ND I}');
+    RAISE 'cross-tenant unit reference allowed';
+  EXCEPTION WHEN foreign_key_violation THEN NULL; END;
+END $$;
+\echo STRUCTURE ISOLATION PASSED

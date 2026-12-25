@@ -1,7 +1,8 @@
 "use client";
 import { FormEvent, useEffect, useState } from "react";
+import Structure from "./structure";
 
-type View = "signin" | "register" | "setup" | "home" | "platform";
+type View = "signin" | "register" | "setup" | "codes" | "home" | "platform";
 type Pending = { slug: string; name: string; type: string };
 const TYPES = [["UNIVERSITY", "University"], ["POLYTECHNIC", "Polytechnic"],
   ["COLLEGE_OF_EDUCATION", "College of Education"], ["MONOTECHNIC", "Monotechnic"], ["OTHER", "Other"]];
@@ -27,6 +28,7 @@ export default function Page() {
   const [note, setNote] = useState("");
   const [name, setName] = useState("");
   const [mfa, setMfa] = useState<{ key: string; uri: string }>();
+  const [codes, setCodes] = useState<string[]>([]);
   const [pending, setPending] = useState<Pending[]>();
 
   const go = (v: View) => { setView(v); setError(""); setNote(""); setPending(undefined); };
@@ -61,7 +63,7 @@ export default function Page() {
     go("signin");
     setNote("Registration sent. You can sign in once your institution is approved.");
   });
-  const confirm = form(async (d) => { await api("/api/mfa/confirm", d); await signedIn(); });
+  const confirm = form(async (d) => { setCodes((await api("/api/mfa/confirm", d)).recoveryCodes); go("codes"); });
   const platform = form(async ({ email, password, code }, slug) => {
     const res = await api("/api/platform/approve", { email, password, code, slug });
     setPending(res.pending ?? pending?.filter((p) => p.slug !== slug));
@@ -79,7 +81,7 @@ export default function Page() {
         <Field label="Institution short name" name="slug" />
         <Field label="Email" name="email" type="email" autoComplete="username" />
         <Field label="Password" name="password" type="password" autoComplete="current-password" />
-        <Field label="6-digit code" name="code" inputMode="numeric" maxLength={6} required={false}
+        <Field label="Authenticator or recovery code" name="code" maxLength={16} autoComplete="one-time-code" required={false}
           hint="Leave empty if you haven’t set up an authenticator app yet." />
         <button disabled={busy}>Sign in</button>
         <button type="button" className="link" onClick={() => go("register")}>Register your institution</button>
@@ -105,9 +107,16 @@ export default function Page() {
         <button disabled={busy}>Confirm code</button>
       </form>}
 
+      {view === "codes" && <section>
+        <h2>Save your recovery codes</h2>
+        <p>If you lose your phone, each code signs you in once, with your password. They are shown only now.</p>
+        <p className="key">{codes.map((c) => <span key={c}>{c}<br /></span>)}</p>
+        <button disabled={busy} onClick={() => run(async () => { await signedIn(); setCodes([]); })}>I have saved them</button>
+      </section>}
+
       {view === "home" && <section>
         <h2>Welcome, {name}</h2>
-        <p>Your account is set up. Departments, courses and attendance are not built yet.</p>
+        <Structure api={api} />
         <button disabled={busy} onClick={() => run(async () => { await api("/api/logout", {}); go("signin"); })}>Sign out</button>
       </section>}
 

@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { hashPassword, verifyPassword, newSessionToken, hashToken, verifyTotp } from "./auth.ts";
 import { seal, open, base32 } from "./mfa.ts";
+import { structure } from "./structure.ts";
 import { approve } from "./platform.ts";
 
 export type Ctx = { mfaKey: string; platformDb: Db };
@@ -44,6 +45,9 @@ async function register(db: Db, b: any) {
 
 // Accepts each TOTP time step once.
 async function useCode(db: Db, userId: string, sealed: string, code: unknown, key: string) {
+  const given = String(code).trim().toLowerCase();
+  if (given.length > 6) return (await db.query(
+    'DELETE FROM "RecoveryCode" WHERE "codeHash"=$1 AND "userId"=$2 RETURNING "userId"', [hashToken(given), userId])).rows.length === 1;
   const step = verifyTotp(open(sealed, key), String(code));
   return step !== null && (await db.query(
     'UPDATE "User" SET "mfaStep"=$1 WHERE id=$2 AND ("mfaStep" IS NULL OR "mfaStep"<$1) RETURNING id',
@@ -100,8 +104,22 @@ async function mfa(db: Db, req: Request, path: string, b: any, ctx: Ctx) {
       return json(401, { error: "Wrong code." });
     await db.query('DELETE FROM "Session" WHERE "userId"=$1 AND "tokenHash"<>$2', [s.user.id, s.hash]);
     await db.query('UPDATE "Session" SET mfa=true WHERE "tokenHash"=$1', [s.hash]);
-    return json(200, { ok: true });
+    const recoveryCodes = Array.from({ length: 8 }, () => randomBytes(8).toString("hex"));
+    for (const c of recoveryCodes)
+      await db.query('INSERT INTO "RecoveryCode" VALUES ($1,$2,$3)', [hashToken(c), s.institutionId, s.user.id]);
+    return json(200, { recoveryCodes });
   });
+}
+
+async function academic(db: Db, req: Request, kind: "list" | "units" | "programmes", b: any) {
+  const s = await session(db, req);
+  if (!s?.user.mfa) return json(401, { error: "Not signed in." });
+  try {
+    return json(...(await withTenant(db, s.institutionId, () => structure(db, s.institutionId, s.user.id, kind, b))));
+  } catch (e: any) {
+    if (e.code === "23505") return json(409, { error: "That code is already used." });
+    throw e;
+  }
 }
 
 export async function handle(req: Request, db: Db, ctx: Ctx): Promise<Response> {
@@ -111,12 +129,15 @@ export async function handle(req: Request, db: Db, ctx: Ctx): Promise<Response> 
     if (!s?.user.mfa) return json(401, { error: "Not signed in." });
     return json(200, { id: s.user.id, name: s.user.name, email: s.user.email });
   }
+  if (req.method === "GET" && url.pathname === "/api/structure") return academic(db, req, "list", {});
   const routes: Record<string, (b: any) => Promise<Response>> = {
     "/api/logout": async () => {
       const s = await session(db, req);
       if (s) await withTenant(db, s.institutionId, async () => { await db.query('DELETE FROM "Session" WHERE "tokenHash"=$1', [s.hash]); });
       return json(200, { ok: true }, { "Set-Cookie": "__Host-session=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0" });
     },
+    "/api/units": (b) => academic(db, req, "units", b),
+    "/api/programmes": (b) => academic(db, req, "programmes", b),
     "/api/register": (b) => register(db, b),
     "/api/login": (b) => login(db, b, ctx),
     "/api/mfa/setup": (b) => mfa(db, req, url.pathname, b, ctx),
