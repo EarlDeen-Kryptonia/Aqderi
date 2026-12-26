@@ -22,7 +22,7 @@ async function api(path: string, body?: object) {
 function Field({ label, hint, ...props }: { label: string; hint?: string } & React.InputHTMLAttributes<HTMLInputElement>) {
   return <label>{label}<input required autoCapitalize="none" {...props} />{hint && <small>{hint}</small>}</label>;
 }
-const Code = () => <Field label="6-digit code" name="code" inputMode="numeric" pattern="\d{6}" maxLength={6} autoComplete="one-time-code" />;
+const Code = ({ optional }: { optional?: boolean }) => <Field required={!optional} label={optional ? "6-digit code (leave empty if switched off)" : "6-digit code"} name="code" inputMode="numeric" pattern="\d{6}" maxLength={6} autoComplete="one-time-code" />;
 
 export default function Page() {
   const [view, setView] = useState<View>("signin");
@@ -147,7 +147,7 @@ export default function Page() {
         <h2>Approve institutions</h2>
         <Field label="Platform admin email" name="email" type="email" />
         <Field label="Password" name="password" type="password" />
-        <Code />
+        <Code optional />
         <button disabled={busy} value="">Show pending</button>
         {pending && (pending.length === 0 ? <p>No institutions are waiting.</p> : <ul>{pending.map((p) =>
           <li key={p.slug}><span><strong>{p.name}</strong><small>{p.slug}, {p.type.replaceAll("_", " ").toLowerCase()}</small></span>

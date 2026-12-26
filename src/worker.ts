@@ -15,6 +15,7 @@ type Env = {
   HYPERDRIVE: { connectionString: string };
   PLATFORM_HYPERDRIVE: { connectionString: string };
   MFA_KEY: string;
+  REQUIRE_MFA?: string;
   HASHER: { idFromName(n: string): unknown; get(id: unknown): { fetch(url: string, init: object): Promise<Response> } };
   LIMITER: { limit(o: { key: string }): Promise<{ success: boolean }> };
 };
@@ -36,7 +37,7 @@ export default {
     const platformDb = new Client({ connectionString: env.PLATFORM_HYPERDRIVE.connectionString });
     await Promise.all([db.connect(), platformDb.connect()]);
     try {
-      return await handle(req, db, { mfaKey: env.MFA_KEY, platformDb });
+      return await handle(req, db, { mfaKey: env.MFA_KEY, platformDb, requireMfa: env.REQUIRE_MFA !== "false" });
     } finally {
       await Promise.all([db.end(), platformDb.end()]);
     }

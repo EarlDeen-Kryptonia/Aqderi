@@ -5,13 +5,13 @@ import type { Db } from "./api.ts";
 let dummy: Promise<string> | undefined;
 
 /** No platform sessions: every call needs password and a fresh code. No slug lists pending. */
-export async function approve(db: Db, b: any, key: string): Promise<[number, unknown]> {
+export async function approve(db: Db, b: any, key: string, requireMfa = true): Promise<[number, unknown]> {
   const password = typeof b.password === "string" && b.password.length <= 128 ? b.password : "";
   const a = (await db.query('SELECT id, "passwordHash", "mfaSecretEnc" FROM "PlatformAdmin" WHERE email=$1',
     [String(b.email).toLowerCase()])).rows[0];
   const ok = await verifyPassword(password, a?.passwordHash ?? (await (dummy ??= hashPassword("not-a-real-password"))));
-  const step = a && ok ? verifyTotp(open(a.mfaSecretEnc, key), String(b.code)) : null;
-  const fresh = step !== null && (await db.query(
+  const step = a && ok && requireMfa ? verifyTotp(open(a.mfaSecretEnc, key), String(b.code)) : null;
+  const fresh = !requireMfa ? Boolean(a && ok) : step !== null && (await db.query(
     'UPDATE "PlatformAdmin" SET "mfaStep"=$1 WHERE id=$2 AND ("mfaStep" IS NULL OR "mfaStep"<$1) RETURNING id',
     [step, a.id])).rows.length === 1;
   if (!fresh) return [401, { error: "Sign-in failed." }];

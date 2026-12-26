@@ -1,4 +1,5 @@
 {
+  "vars": { "REQUIRE_MFA": "false" },
   "name": "aqderi-api",
   "main": "src/worker.ts",
   "assets": { "directory": "out" },

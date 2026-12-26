@@ -8,7 +8,7 @@ import { people, type PeopleKind } from "./people.ts";
 import { academics, type Kind } from "./academics.ts";
 import { approve } from "./platform.ts";
 
-export type Ctx = { mfaKey: string; platformDb: Db };
+export type Ctx = { mfaKey: string; platformDb: Db; requireMfa?: boolean };
 export type Db = { query(sql: string, params?: unknown[]): Promise<{ rows: any[] }> };
 
 /** db must be a single connection, not a pool, so the transaction stays on it. */
@@ -68,19 +68,20 @@ async function login(db: Db, b: any, ctx: Ctx) {
   // Always verify something, so timing does not reveal which accounts exist.
   const ok = await verifyPassword(password, user?.passwordHash ?? (await (dummy ??= hashPassword("not-a-real-password"))));
   if (!user || !ok) return fail();
+  const off = ctx.requireMfa === false; // Trial switch: see wrangler.jsonc.
   const enrolled = user.mfaStep !== null;
   // MFA is required for staff. Students sign in with a password.
   const student = (await withTenant(db, id, () => kindOf(db, user.id))) === "student";
-  if (enrolled && !(await withTenant(db, id, () => useCode(db, user.id, user.mfaSecretEnc, b.code, ctx.mfaKey))))
+  if (!off && enrolled && !(await withTenant(db, id, () => useCode(db, user.id, user.mfaSecretEnc, b.code, ctx.mfaKey))))
     return fail();
   const { token, tokenHash } = newSessionToken();
   await withTenant(db, id, async () => {
     await db.query(`INSERT INTO "Session" VALUES ($1,$2,$3, now() at time zone 'utc' + interval '8 hours', $4)`,
-      [tokenHash, id, user.id, enrolled || student]);
+      [tokenHash, id, user.id, enrolled || student || off]);
     await db.query(`INSERT INTO "AuditLog"(id,"institutionId","actorId",action,entity,"entityId")
       VALUES (gen_random_uuid()::text,$1,$2,$3,'User',$2)`, [id, user.id, enrolled ? "auth.login" : "auth.password"]);
   });
-  return json(200, { ok: true, mfaSetupRequired: !enrolled && !student }, {
+  return json(200, { ok: true, mfaSetupRequired: !enrolled && !student && !off }, {
     "Set-Cookie": `__Host-session=${id}.${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=28800`,
   });
 }
@@ -210,7 +211,7 @@ export async function handle(req: Request, db: Db, ctx: Ctx): Promise<Response> 
     "/api/login": (b) => login(db, b, ctx),
     "/api/mfa/setup": (b) => mfa(db, req, url.pathname, b, ctx),
     "/api/mfa/confirm": (b) => mfa(db, req, url.pathname, b, ctx),
-    "/api/platform/approve": async (b) => json(...(await approve(ctx.platformDb, b, ctx.mfaKey))),
+    "/api/platform/approve": async (b) => json(...(await approve(ctx.platformDb, b, ctx.mfaKey, ctx.requireMfa !== false))),
   };
   const route = req.method === "POST" && routes[url.pathname];
   if (!route) return json(404, { error: "Not found." });

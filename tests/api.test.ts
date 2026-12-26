@@ -133,5 +133,12 @@ test("register, approval, sign-in and session", async () => {
   assert.equal((await call("/api/login", { ...who, code })).status, 401); // no reuse
   assert.equal((await call("/api/logout", {}, cookie)).status, 200);
   assert.equal((await call("/api/me", undefined, cookie)).status, 401);
+  const off = async (path: string, body: object) => handle(new Request("https://x.test" + path,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), db, { ...ctx, requireMfa: false });
+  const root = { email: "root@x.test", password: "platform test password" };
+  assert.equal((await off("/api/platform/approve", root)).status, 200);
+  assert.equal((await off("/api/platform/approve", { ...root, password: "wrong password!!" })).status, 401);
+  assert.equal((await call("/api/platform/approve", root)).status, 401); // on by default
+  assert.equal((await off("/api/login", who)).status, 200);
   await db.end(); await admin.end(); await owner.end();
 });
