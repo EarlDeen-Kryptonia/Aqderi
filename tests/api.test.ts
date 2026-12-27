@@ -125,6 +125,14 @@ test("register, approval, sign-in and session", async () => {
   assert.equal((await as(one.cookie, "/api/attend", { code: pin, deviceId: "x" })).status, 404);
   assert.equal((await as(s.cookie, "/api/my-attendance")).courses[0].attended, 1);
   assert.equal((await as(one.cookie, "/api/my-attendance")).courses[0].attended, 0);
+  // Unexpected input gets a clear refusal, never a server error.
+  for (const [path, body, status] of [
+    ["/api/accounts/invite", { kind: "toString", number: "G/1" }, 404],
+    ["/api/units", { type: "toString", name: "N", code: "N1" }, 400],
+    ["/api/units", { type: "SCHOOL", name: "A\0B", code: "N2" }, 400],
+    ["/api/courses", [], 400],
+    ["/api/students/import", { csv: 5 }, 400],
+  ] as const) assert.equal((await call(path, body, cookie)).status, status, `${path} ${JSON.stringify(body)}`);
   assert.equal((await call("/api/me", undefined, cookie)).status, 200);
   assert.equal((await call("/api/login", who)).status, 401); // code now required
   const code = totp(decode(key));

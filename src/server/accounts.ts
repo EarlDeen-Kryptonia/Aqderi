@@ -1,9 +1,10 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { hashPassword, hashToken } from "./auth.ts";
 import { can, type Grant } from "./rbac.ts";
-import type { Db } from "./api.ts";
+import { z } from "zod";
+import { HttpError, type Db, type Reply } from "./http.ts";
+import { email as emailAddress, optional, parse, password } from "./input.ts";
 
-const text = (v: unknown, max = 200) => (typeof v === "string" && v.trim().length <= max ? v.trim() : "");
 const PEOPLE = { student: ['"Student"', '"matricNo"'], lecturer: ['"Lecturer"', '"staffNo"'] } as const;
 const audit = (db: Db, inst: string, actor: string, action: string, id: string) => db.query(
   `INSERT INTO "AuditLog"(id,"institutionId","actorId",action,entity,"entityId")
@@ -17,12 +18,12 @@ export async function kindOf(db: Db, userId: string): Promise<"student" | "lectu
 
 /** Staff actions. Call inside the tenant transaction. */
 export async function manage(db: Db, inst: string, userId: string, grants: Grant[],
-  kind: "invite" | "register", b: any): Promise<[number, unknown]> {
+  kind: "invite" | "register", body: unknown): Promise<Reply> {
   if (!can(grants, "users.manage")) return [403, { error: "You can’t manage people." }];
   if (kind === "invite") {
-    const person = PEOPLE[b.kind as keyof typeof PEOPLE];
-    const row = person && (await db.query(`SELECT id, "userId" FROM ${person[0]} WHERE ${person[1]}=$1`,
-      [text(b.number, 40).toUpperCase()])).rows[0];
+    const b = parse({ kind: z.enum(["student", "lecturer"]), number: optional(40).transform((s) => s.toUpperCase()) }, body, "No one has that number.", 404);
+    const [table, column] = PEOPLE[b.kind];
+    const row = (await db.query(`SELECT id, "userId" FROM ${table} WHERE ${column}=$1`, [b.number])).rows[0];
     if (!row) return [404, { error: "No one has that number." }];
     if (row.userId) return [409, { error: "That person already has an account." }];
     const code = randomBytes(8).toString("hex");
@@ -32,32 +33,34 @@ export async function manage(db: Db, inst: string, userId: string, grants: Grant
     await audit(db, inst, userId, "account.invite", row.id);
     return [201, { code }];
   }
+  const b = parse({ termId: optional(100), courseId: optional(100), programmeId: optional(100), level: optional(20) },
+    body, "Check the class details.");
   const { rows } = await db.query(
     `INSERT INTO "Registration" SELECT $1, t.id, c.id, s.id FROM "Term" t, "Course" c, "Student" s
      WHERE t.id=$2 AND c.id=$3 AND s."programmeId"=$4 AND s.level=$5 AND s.status='ACTIVE'
      ON CONFLICT DO NOTHING RETURNING "studentId"`,
-    [inst, text(b.termId), text(b.courseId), text(b.programmeId), text(b.level, 20)]);
+    [inst, b.termId, b.courseId, b.programmeId, b.level]);
   if (!rows.length) return [400, { error: "No new active students match that programme and level." }];
-  await audit(db, inst, userId, "registration.class", text(b.courseId));
+  await audit(db, inst, userId, "registration.class", b.courseId);
   return [201, { registered: rows.length }];
 }
 
 /** The code proves identity; an email already on record takes priority. Call inside the tenant transaction. */
-export async function activate(db: Db, inst: string, b: any): Promise<[number, unknown]> {
-  const password = typeof b.password === "string" ? b.password : "";
-  if (password.length < 12 || password.length > 128) return [400, { error: "Passwords need 12 to 128 characters." }];
+export async function activate(db: Db, inst: string, body: unknown): Promise<Reply> {
+  const b = parse({ password }, body, "Passwords need 12 to 128 characters.");
+  const given = parse({ code: optional(16).transform((s) => s.toLowerCase()), email: optional(200).transform((s) => s.toLowerCase()) }, body, "That code is wrong or has expired.");
   const invite = (await db.query(`DELETE FROM "Activation" WHERE "codeHash"=$1 AND "expiresAt">now() RETURNING kind, "personId"`,
-    [hashToken(text(b.code, 16).toLowerCase())])).rows[0];
+    [hashToken(given.code)])).rows[0];
   if (!invite) return [400, { error: "That code is wrong or has expired." }];
   const table = PEOPLE[invite.kind as keyof typeof PEOPLE][0];
   const person = (await db.query(`SELECT "fullName", email FROM ${table} WHERE id=$1`, [invite.personId])).rows[0];
-  const email = (person.email || text(b.email)).toLowerCase();
   // Throwing rolls back, so the code stays usable.
-  if (!/^\S+@\S+\.\S+$/.test(email) || email !== text(b.email).toLowerCase())
-    throw Object.assign(new Error("email"), { code: "EMAIL" });
+  const wrongEmail = "Use the email address your institution has for you.";
+  const { email } = parse({ email: emailAddress }, { email: person.email || given.email }, wrongEmail);
+  if (email !== given.email) throw new HttpError(400, wrongEmail);
   const id = randomUUID();
   await db.query('INSERT INTO "User"(id,"institutionId",email,name,"passwordHash") VALUES ($1,$2,$3,$4,$5)',
-    [id, inst, email, person.fullName, await hashPassword(password)]);
+    [id, inst, email, person.fullName, await hashPassword(b.password)]);
   await db.query(`UPDATE ${table} SET "userId"=$1 WHERE id=$2`, [id, invite.personId]);
   await audit(db, inst, id, "account.activate", invite.personId);
   return [201, { ok: true }];

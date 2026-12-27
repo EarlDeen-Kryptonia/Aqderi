@@ -1,13 +1,19 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { totp, verifyTotp, hashToken } from "./auth.ts";
-import type { Db } from "./api.ts";
+import { z } from "zod";
+import type { Db, Reply } from "./http.ts";
+import { optional, parse, required } from "./input.ts";
 
 export type AttendKind = "start" | "live" | "end" | "mark" | "attend" | "mine";
-const text = (v: unknown, max = 100) => (typeof v === "string" && v.trim().length <= max ? v.trim() : "");
-const no = (status: number, error: string): [number, unknown] => [status, { error }];
+const no = (status: number, error: string): Reply => [status, { error }];
+const request = {
+  sessionId: optional(100), termId: optional(100), courseId: optional(100), code: optional(6), deviceId: optional(100),
+  minutes: z.coerce.number().catch(30),
+};
 
 /** Call inside the tenant transaction. */
-export async function attendance(db: Db, inst: string, userId: string, kind: AttendKind, b: any): Promise<[number, unknown]> {
+export async function attendance(db: Db, inst: string, userId: string, kind: AttendKind, body: unknown): Promise<Reply> {
+  const b = parse(request, body, "Check the details.");
   const q = async (sql: string, p: unknown[]) => (await db.query(sql, p)).rows;
 
   if (kind === "attend" || kind === "mine") {
@@ -26,7 +32,7 @@ export async function attendance(db: Db, inst: string, userId: string, kind: Att
     const open = await q(
       `SELECT s.id, s.secret, now() > s."startedAt" + interval '15 minutes' AS late FROM "ClassSession" s
        JOIN "Registration" r ON r."termId"=s."termId" AND r."courseId"=s."courseId" AND r."studentId"=$1
-       WHERE s."endedAt" IS NULL AND s."closesAt">now() AND ($2='' OR s.id=$2)`, [me.id, text(b.sessionId)]);
+       WHERE s."endedAt" IS NULL AND s."closesAt">now() AND ($2='' OR s.id=$2)`, [me.id, b.sessionId]);
     if (!open.length) return no(404, "No attendance is open for your courses.");
     const flag = (sessionId: string, type: string) => db.query(
       'INSERT INTO "VerificationEvent"("institutionId","sessionId","studentId",type) VALUES ($1,$2,$3,$4)',
@@ -34,10 +40,10 @@ export async function attendance(db: Db, inst: string, userId: string, kind: Att
     const [{ tries }] = await q(`SELECT count(*)::int AS tries FROM "VerificationEvent"
       WHERE "studentId"=$1 AND "sessionId"=$2 AND type='WRONG_CODE'`, [me.id, open[0].id]);
     if (tries >= 5) return no(429, "Too many wrong codes. Ask your lecturer to mark you.");
-    const s = open.find((x) => verifyTotp(Buffer.from(x.secret, "base64"), text(b.code, 6)) !== null);
+    const s = open.find((x) => verifyTotp(Buffer.from(x.secret, "base64"), b.code) !== null);
     if (!s) { await flag(open[0].id, "WRONG_CODE"); return no(400, "That code is wrong or has expired."); }
 
-    const device = text(b.deviceId) ? hashToken(text(b.deviceId)) : null;
+    const device = b.deviceId ? hashToken(b.deviceId) : null;
     const [shared] = await q('SELECT 1 FROM "Attendance" WHERE "sessionId"=$1 AND "deviceHash"=$2 AND "studentId"<>$3', [s.id, device, me.id]);
     const [last] = await q('SELECT "deviceHash" AS d FROM "Attendance" WHERE "studentId"=$1 AND "deviceHash" IS NOT NULL ORDER BY "markedAt" DESC LIMIT 1', [me.id]);
     // A flag asks for review. It never marks anyone absent or dishonest.
@@ -54,9 +60,9 @@ export async function attendance(db: Db, inst: string, userId: string, kind: Att
   if (!lecturer) return no(403, "Only lecturers can do this.");
 
   if (kind === "start") {
-    const minutes = Math.min(Math.max(Number(b.minutes) || 30, 1), 180);
+    const minutes = Math.min(Math.max(b.minutes || 30, 1), 180);
     const [slot] = await q('SELECT 1 FROM "Allocation" WHERE "termId"=$1 AND "courseId"=$2 AND "lecturerId"=$3',
-      [text(b.termId), text(b.courseId), lecturer.id]);
+      [b.termId, b.courseId, lecturer.id]);
     if (!slot) return no(403, "You are not assigned to this course.");
     const id = randomUUID();
     const made = await q(`INSERT INTO "ClassSession"(id,"institutionId","termId","courseId","lecturerId",secret,"closesAt")
@@ -65,7 +71,7 @@ export async function attendance(db: Db, inst: string, userId: string, kind: Att
     return made.length ? [201, { sessionId: id }] : no(409, "Attendance for this course is already open.");
   }
 
-  const [s] = await q(`SELECT * FROM "ClassSession" WHERE id=$1 AND "lecturerId"=$2 FOR UPDATE`, [text(b.sessionId), lecturer.id]);
+  const [s] = await q(`SELECT * FROM "ClassSession" WHERE id=$1 AND "lecturerId"=$2 FOR UPDATE`, [b.sessionId, lecturer.id]);
   if (!s) return no(404, "That class was not found.");
 
   if (kind === "live") {
@@ -82,16 +88,17 @@ export async function attendance(db: Db, inst: string, userId: string, kind: Att
       FROM "Registration" r WHERE r."termId"=$3 AND r."courseId"=$4 ON CONFLICT DO NOTHING`, [inst, s.id, s.termId, s.courseId]);
     return [200, { ok: true }];
   }
-  const reason = text(b.reason, 300);
+  const invalid = "Enter a registered matric number, a status and a reason.";
+  const m = parse({ matricNo: required(40).toUpperCase(), reason: required(300),
+    status: z.enum(["PRESENT", "LATE", "ABSENT", "EXCUSED"]) }, body, invalid);
   const [st] = await q(`SELECT st.id, a.status, a.state FROM "Student" st JOIN "Registration" r ON r."studentId"=st.id
     AND r."termId"=$2 AND r."courseId"=$3 LEFT JOIN "Attendance" a ON a."studentId"=st.id AND a."sessionId"=$4
-    WHERE st."matricNo"=$1`, [text(b.matricNo, 40).toUpperCase(), s.termId, s.courseId, s.id]);
-  if (!st || !reason || !["PRESENT", "LATE", "ABSENT", "EXCUSED"].includes(b.status))
-    return no(400, "Enter a registered matric number, a status and a reason.");
+    WHERE st."matricNo"=$1`, [m.matricNo, s.termId, s.courseId, s.id]);
+  if (!st) return no(400, invalid);
   await db.query(`INSERT INTO "Attendance" VALUES ($1,$2,$3,$4,'CONFIRMED','MANUAL')
-    ON CONFLICT ("sessionId","studentId") DO UPDATE SET status=$4, state='CONFIRMED', method='MANUAL'`, [inst, s.id, st.id, b.status]);
+    ON CONFLICT ("sessionId","studentId") DO UPDATE SET status=$4, state='CONFIRMED', method='MANUAL'`, [inst, s.id, st.id, m.status]);
   await db.query(`INSERT INTO "AuditLog"(id,"institutionId","actorId",action,entity,"entityId",before,after,reason)
     VALUES (gen_random_uuid()::text,$1,$2,'attendance.manual','Attendance',$3,$4,$5,$6)`,
-    [inst, userId, `${s.id}:${st.id}`, JSON.stringify({ status: st.status, state: st.state }), JSON.stringify({ status: b.status }), reason]);
+    [inst, userId, `${s.id}:${st.id}`, JSON.stringify({ status: st.status, state: st.state }), JSON.stringify({ status: m.status }), m.reason]);
   return [200, { ok: true }];
 }
