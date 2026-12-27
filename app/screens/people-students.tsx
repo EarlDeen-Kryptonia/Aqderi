@@ -13,6 +13,7 @@ export default function StudentForms({ data, academic, busy, send }: FormsProps)
       send("/api/students/import", f, form, async (d) => ({ csv: await (d.get("file") as File).text() }))}>
       <Input label="CSV file" name="file" type="file" accept=".csv,text/csv,text/comma-separated-values" />
       <small>Header row: matricNo, fullName, programmeCode, level, admissionYear. Optional: email, phone, admissionNo.</small>
+      <a download="students.csv" href={`data:text/csv;charset=utf-8,${encodeURIComponent("matricNo,fullName,programmeCode,level,admissionYear,email,phone,admissionNo\n")}`}>Download a blank template</a>
     </ActionForm>
     <ActionForm title="Add student" busy={busy} onSubmit={post("/api/students")}>
       <Input label="Matric number" name="matricNo" /><Input label="Full name" name="fullName" />
@@ -25,8 +26,8 @@ export default function StudentForms({ data, academic, busy, send }: FormsProps)
       <Input label="Reason" name="reason" />
     </ActionForm>
     <ActionForm title="Create activation code" busy={busy} onSubmit={post("/api/accounts/invite")}>
-      <Pick label="For" name="kind">{options([["student", "Student"], ["lecturer", "Lecturer"]])}</Pick>
-      <Input label="Matric or staff number" name="number" />
+      <input type="hidden" name="kind" value="student" />
+      <Input label="Matric number" name="number" />
     </ActionForm>
     <ActionForm title="Register a class" busy={busy} onSubmit={post("/api/registrations")}>
       <Pick label="Semester" name="termId">{termOptions(academic)}</Pick>

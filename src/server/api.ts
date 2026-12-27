@@ -61,8 +61,10 @@ const routes = new Map<string, Route>(Object.entries({
   "POST /api/mfa/setup": ({ db, req, body, ctx }) => mfa(db, req, "setup", body, ctx),
   "POST /api/mfa/confirm": ({ db, req, body, ctx }) => mfa(db, req, "confirm", body, ctx),
   "POST /api/activate": join,
-  "GET /api/me": signedIn(async ({ db }, _inst, user) =>
-    [200, { id: user.id, name: user.name, email: user.email, kind: await kindOf(db, user.id) }]),
+  "GET /api/me": signedIn(async ({ db }, inst, user) => {
+    const school = (await db.query('SELECT name, slug FROM "Institution" WHERE id=$1', [inst])).rows[0];
+    return [200, { id: user.id, name: user.name, email: user.email, kind: await kindOf(db, user.id), school }];
+  }),
 
   "GET /api/structure": inStructure("list"),
   "POST /api/units": inStructure("units"),

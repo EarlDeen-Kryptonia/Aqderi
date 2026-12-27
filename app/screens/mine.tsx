@@ -50,7 +50,7 @@ export default function Mine({ student }: { student: boolean }) {
         e.preventDefault();
         void attend(String(new FormData(e.currentTarget).get("code")));
       }}>
-        <label>Class PIN<input name="code" required inputMode="numeric" pattern="\d{6}" maxLength={6} /></label>
+        <label>Class PIN<input className="pin" name="code" required inputMode="numeric" pattern="\d{6}" maxLength={6} /></label>
         <button>Mark me present</button>
       </form>}
 

@@ -11,7 +11,7 @@ const words = (values: string[]) => values.map((v) => <option key={v} value={v}>
 export default function Academics() {
   const { error, setError, fail } = useError();
   const [data, reload] = useData<Academic>("/api/academics", fail);
-  const { busy, save } = useSave(reload);
+  const { busy, saved, save } = useSave(reload);
 
   if (!data) return <p role="status">{error || "Loading academic records"}</p>;
   const dates = <><Input label="Starts" name="startsOn" type="date" /><Input label="Ends" name="endsOn" type="date" /></>;
@@ -19,6 +19,7 @@ export default function Academics() {
   return (
     <section>
       {error && <p role="alert" className="error">{error}</p>}
+      {saved && !error && <p role="status" className="note">{saved}</p>}
       <ul className="tree">{data.sessions.map((s) => <li key={s.id}>
         <strong>{s.name}</strong><small>{s.startsOn} to {s.endsOn}</small>
         {data.terms.filter((t) => t.sessionId === s.id).map((t) => <small key={t.id}>{t.name}: {t.startsOn} to {t.endsOn}</small>)}

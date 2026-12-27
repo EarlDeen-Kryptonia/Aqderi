@@ -11,7 +11,7 @@ type Data = {
 export default function Structure() {
   const { error, setError, fail } = useError();
   const [data, reload] = useData<Data>("/api/structure", fail);
-  const { busy, save } = useSave(reload);
+  const { busy, saved, save } = useSave(reload);
 
   if (!data) return <p role="status">{error || "Loading your structure"}</p>;
   const tree = (parentId: string | null) => (
@@ -31,8 +31,9 @@ export default function Structure() {
   return (
     <section>
       {error && <p role="alert" className="error">{error}</p>}
+      {saved && !error && <p role="status" className="note">{saved}</p>}
       {data.units.length ? tree(null) : <p>Start by adding a faculty, school or campus.</p>}
-      <ActionForm title="Add unit" heading="Add a unit" busy={busy} onSubmit={save("/api/units", setError)}>
+      <ActionForm title="Add unit" busy={busy} onSubmit={save("/api/units", setError)}>
         <label>Type<select name="type">
           <option value="FACULTY">Faculty</option><option value="SCHOOL">School</option>
           <option value="DEPARTMENT">Department</option><option value="CAMPUS">Campus</option></select></label>
@@ -40,7 +41,7 @@ export default function Structure() {
         <Input label="Name" name="name" />
         <Input label="Code" name="code" maxLength={20} />
       </ActionForm>
-      <ActionForm title="Add programme" heading="Add a programme" busy={busy} onSubmit={save("/api/programmes", setError)}>
+      <ActionForm title="Add programme" busy={busy} onSubmit={save("/api/programmes", setError)}>
         <label>Department<select name="parentId" required>{units}</select></label>
         <Input label="Name" name="name" />
         <Input label="Code" name="code" maxLength={20} />

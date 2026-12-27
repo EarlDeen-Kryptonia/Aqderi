@@ -12,6 +12,10 @@ export default function LecturerForms({ data, academic, busy, send }: FormsProps
       <Input label="Staff number" name="staffNo" /><Input label="Full name" name="fullName" />
       <Pick label="Department" name="orgUnitId">{options(academic.units.filter((u) => u.type !== "CAMPUS").map((u) => [u.id, u.name]))}</Pick>
     </ActionForm>
+    <ActionForm title="Create activation code" busy={busy} onSubmit={post("/api/accounts/invite")}>
+      <input type="hidden" name="kind" value="lecturer" />
+      <Input label="Staff number" name="number" />
+    </ActionForm>
     <ul className="tree">{data.allocations.map((a, i) => <li key={i}>{a.code}: {a.fullName}<small>{a.term}</small></li>)}</ul>
     <ActionForm title="Assign course" busy={busy} onSubmit={post("/api/allocations")}>
       <Pick label="Semester" name="termId">{termOptions(academic)}</Pick>

@@ -125,6 +125,8 @@ test("register, approval, sign-in and session", async () => {
   assert.equal((await as(one.cookie, "/api/attend", { code: pin, deviceId: "x" })).status, 404);
   assert.equal((await as(s.cookie, "/api/my-attendance")).courses[0].attended, 1);
   assert.equal((await as(one.cookie, "/api/my-attendance")).courses[0].attended, 0);
+  const profile = (await (await call("/api/me", undefined, cookie)).json()) as any;
+  assert.deepEqual(profile.school, { name: "Gamma College", slug: "gamma" });
   // Unexpected input gets a clear refusal, never a server error.
   for (const [path, body, status] of [
     ["/api/accounts/invite", { kind: "toString", number: "G/1" }, 404],

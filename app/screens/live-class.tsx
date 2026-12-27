@@ -30,7 +30,7 @@ export default function LiveClass({ sessionId, run, ended }: Props) {
     <section>
       <h2>{live.code ? "Attendance is open" : "Attendance has closed"}</h2>
       {qr && <img src={qr} alt="QR code for students to scan" style={{ maxWidth: "100%" }} />}
-      {live.code && <p className="key">PIN {live.code}</p>}
+      {live.code && <p className="key pin">PIN {live.code}</p>}
       <p>{live.records.length} recorded</p>
       <ul>{live.records.map((r) => <li key={r.matricNo}><span>{r.fullName}<small>{r.matricNo}</small></span>
         <span>{r.status.toLowerCase()}{r.state !== "CONFIRMED" && ", " + r.state.toLowerCase()}</span></li>)}</ul>
@@ -46,7 +46,10 @@ export default function LiveClass({ sessionId, run, ended }: Props) {
         <label>Reason<input name="reason" required /></label>
         <button>Mark manually</button>
       </form>
-      <button onClick={() => run(async () => { await api("/api/classes/end", { sessionId }); ended(); })}>End class</button>
+      <button onClick={() => {
+        if (!window.confirm("End this class? Students who haven’t marked will be recorded as absent.")) return;
+        void run(async () => { await api("/api/classes/end", { sessionId }); ended(); });
+      }}>End class</button>
     </section>
   );
 }

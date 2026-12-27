@@ -18,8 +18,10 @@ export const Code = ({ optional }: { optional?: boolean }) => <Field required={!
 const Back = ({ go }: { go: (view: View) => void }) =>
   <button type="button" className="link" onClick={() => go("signin")}>Back to sign in</button>;
 
-export function SignIn({ busy, submit, go, signedIn, needsMfa }: FormProps & {
-  signedIn: () => Promise<void>; needsMfa: (setup: { key: string; uri: string }) => void;
+type Done = (message: string, school: string) => void;
+
+export function SignIn({ busy, submit, go, school, signedIn, needsMfa }: FormProps & {
+  school: string; signedIn: () => Promise<void>; needsMfa: (setup: { key: string; uri: string }) => void;
 }) {
   return (
     <form onSubmit={submit(async (d) => {
@@ -28,7 +30,7 @@ export function SignIn({ busy, submit, go, signedIn, needsMfa }: FormProps & {
       needsMfa(await api("/api/mfa/setup", {}));
     })}>
       <h2>Sign in</h2>
-      <Field label="Institution short name" name="slug" />
+      <Field label="Institution short name" name="slug" defaultValue={school} hint="Your institution’s sign-in link fills this in." />
       <Field label="Email" name="email" type="email" autoComplete="username" />
       <Field label="Password" name="password" type="password" autoComplete="current-password" />
       <Field label="Authenticator or recovery code" name="code" maxLength={16} autoComplete="one-time-code" required={false}
@@ -40,15 +42,15 @@ export function SignIn({ busy, submit, go, signedIn, needsMfa }: FormProps & {
   );
 }
 
-export function Activate({ busy, submit, go, done }: FormProps & { done: (message: string) => void }) {
+export function Activate({ busy, submit, go, school, code, done }: FormProps & { school: string; code: string; done: Done }) {
   return (
     <form onSubmit={submit(async (d) => {
       await api("/api/activate", d);
-      done("Account created. Sign in with your email and new password.");
+      done("Account created. Sign in with your email and new password.", d.slug);
     })}>
       <h2>Activate your account</h2>
-      <Field label="Institution short name" name="slug" />
-      <Field label="Activation code" name="code" maxLength={16} />
+      <Field label="Institution short name" name="slug" defaultValue={school} />
+      <Field label="Activation code" name="code" maxLength={16} defaultValue={code} />
       <Field label="Email" name="email" type="email" />
       <NewPassword label="New password" />
       <button disabled={busy}>Activate account</button>
@@ -57,11 +59,11 @@ export function Activate({ busy, submit, go, done }: FormProps & { done: (messag
   );
 }
 
-export function Register({ busy, submit, go, done }: FormProps & { done: (message: string) => void }) {
+export function Register({ busy, submit, go, done }: FormProps & { done: Done }) {
   return (
     <form onSubmit={submit(async (d) => {
       await api("/api/register", d);
-      done("Registration sent. You can sign in once your institution is approved.");
+      done("Registration sent. You can sign in once your institution is approved.", d.slug);
     })}>
       <h2>Register your institution</h2>
       <Field label="Institution name" name="name" autoCapitalize="words" />

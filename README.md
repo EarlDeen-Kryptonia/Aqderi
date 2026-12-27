@@ -27,6 +27,9 @@ The platform admin (approves new institutions) is `platform@demo.test`, same pas
 - Running on a remote server? Forward the port with `ssh -L 8787:localhost:8787 user@server`, then open the address on your own device.
 - There is no live reload. Restart to see changes. (`npm run dev` shows the screens with live reload, without the API.)
 
+## Signing in
+Staff and students don't need to remember the institution's short name. The admin's home screen shows a sign-in link, and each activation code comes with a link that fills everything in. A device also remembers the last institution used.
+
 ## Check your changes
 ```sh
 npm run check   # types, lint, unit, database and browser tests, build

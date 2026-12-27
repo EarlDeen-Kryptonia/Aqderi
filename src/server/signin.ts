@@ -38,7 +38,7 @@ async function useCode(db: Db, userId: string, sealed: string, code: string, key
 }
 
 export async function login(db: Db, body: unknown, ctx: Ctx) {
-  const fail = () => json(401, { error: "Sign-in failed." });
+  const fail = () => json(401, { error: "Sign-in failed. Check the short name, email, password and code. A new institution must be approved first." });
   const b = parse({
     slug: optional(40), email: optional(200), code: optional(40),
     password: z.string().max(128).refine((s) => s.trim() !== ""),

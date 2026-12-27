@@ -8,15 +8,20 @@ const browser = await chromium.launch();
 const errors = [];
 let step = "start";
 
-let devices = 0;
+// Every device shares one address, as on a campus network, and is the size of a phone.
 async function open(path = "/") {
-  // Each browser stands for a different device. Without this they share one rate limit (30 requests a minute).
-  const context = await browser.newContext({ extraHTTPHeaders: { "CF-Connecting-IP": `10.0.0.${++devices}` } });
+  const context = await browser.newContext({ viewport: { width: 360, height: 780 }, deviceScaleFactor: 2 });
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   page.on("pageerror", (e) => errors.push(e.message));
+  page.on("dialog", (d) => d.accept());
   await page.goto(BASE + path);
   return page;
+}
+// Fails if anything pushes the page wider than the phone. Saves a picture when SHOTS is set.
+async function look(page, name) {
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${name} scrolls sideways`);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` });
 }
 const button = (p, name) => p.getByRole("button", { name, exact: true });
 const sees = (p, text) => p.getByText(text).first().waitFor();
@@ -27,8 +32,13 @@ async function fill(scope, values) {
     else await el.fill(value);
   }
 }
+async function unfold(page, title) {
+  const panel = page.locator("details").filter({ has: page.locator("summary", { hasText: title }) });
+  if ((await panel.getAttribute("open")) === null) await panel.locator("summary").click();
+  return page.getByRole("form", { name: title });
+}
 async function submit(page, form, values) {
-  const f = page.getByRole("form", { name: form });
+  const f = await unfold(page, form);
   await fill(f, values);
   const done = page.waitForResponse((r) => r.request().method() === "POST");
   await f.getByRole("button", { name: form, exact: true }).click();
@@ -40,7 +50,7 @@ async function signIn(email, password = PW, slug = "e2e") {
   const p = await open();
   await fill(p, { "Institution short name": slug, Email: email, Password: password });
   await button(p, "Sign in").click();
-  await sees(p, "Welcome,");
+  await button(p, "Sign out").waitFor();
   return p;
 }
 
@@ -74,6 +84,8 @@ try {
   await submit(admin, "Add programme", { Department: "Maths", Name: "Mathematics", Code: "ND-M", Qualification: "ND", Levels: "ND I, ND II" });
   await sees(admin, "ND Mathematics: ND I, ND II");
 
+  await look(admin, "admin-structure");
+
   step = "courses";
   await button(admin, "Courses").click();
   await submit(admin, "Add session", { Name: "2026/2027", Starts: "2026-10-01", Ends: "2027-09-30" });
@@ -82,40 +94,61 @@ try {
   await sees(admin, "Level ND I, 3 units, Core lecture");
 
   step = "people";
-  await button(admin, "People").click();
+  await button(admin, "Students").click();
   await submit(admin, "Add student", { "Matric number": "M/1", "Full name": "Bola One", "Programme code": "ND-M", Level: "ND I", "Admission year": "2026" });
   await sees(admin, "Bola One");
-  await admin.getByRole("form", { name: "Import students" }).getByLabel("CSV file").setInputFiles({ name: "s.csv", mimeType: "text/csv",
+  await (await unfold(admin, "Import students")).getByLabel("CSV file").setInputFiles({ name: "s.csv", mimeType: "text/csv",
     buffer: Buffer.from("matricNo,fullName,programmeCode,level,admissionYear\nM/2,Chi Two,ND-M,ND I,2026") });
   await submit(admin, "Import students", {});
   await sees(admin, "Students added: 1");
+  await button(admin, "Lecturers").click();
   await submit(admin, "Add lecturer", { "Staff number": "S1", "Full name": "Dr Musa", Department: "Maths" });
   await submit(admin, "Assign course", { Semester: "2026/2027 First", Course: "MTH101 Algebra", Lecturer: "Dr Musa" });
+  await button(admin, "Students").click();
   await submit(admin, "Register a class", { Semester: "2026/2027 First", Course: "MTH101 Algebra", Programme: "Mathematics", Level: "ND I" });
   await sees(admin, "Students registered: 2");
+  const result = await admin.getByText("Students registered: 2").boundingBox();
+  assert.ok(result && result.y >= 0 && result.y < 780, "the result message is off screen");
   await submit(admin, "Change student status", { "Matric number": "M/2", "New status": "deferred", Reason: "Asked" });
   await sees(admin, "M/2, ND-M ND I, deferred");
   await admin.getByLabel("Search students").fill("bola");
   await sees(admin, "1 found");
+  await look(admin, "admin-students");
 
   step = "activate";
-  const join = async (kind, number, email) => {
-    const { code } = await submit(admin, "Create activation code", { For: kind, "Matric or staff number": number });
-    const p = await open();
-    await button(p, "I have an activation code").click();
-    await fill(p, { "Institution short name": "e2e", "Activation code": code, Email: email, "New password": PW });
-    await button(p, "Activate account").click();
-    await sees(p, "Account created.");
-    return signIn(email);
-  };
-  const student = await join("Student", "M/1", "bola@e2e.test");
-  const lecturer = await join("Lecturer", "S1", "musa@e2e.test");
+  // The student types the code. The lecturer opens the link, which fills everything in.
+  const { code: studentCode } = await submit(admin, "Create activation code", { "Matric number": "M/1" });
+  const s1 = await open();
+  await button(s1, "I have an activation code").click();
+  await fill(s1, { "Institution short name": "e2e", "Activation code": studentCode, Email: "bola@e2e.test", "New password": PW });
+  await button(s1, "Activate account").click();
+  await sees(s1, "Account created.");
+  const student = await signIn("bola@e2e.test");
+
+  await button(admin, "Lecturers").click();
+  await submit(admin, "Create activation code", { "Staff number": "S1" });
+  const invite = await admin.getByRole("link", { name: /code=/ }).getAttribute("href");
+  const lecturer = await open(invite.slice(BASE.length));
+  assert.equal(await lecturer.getByLabel("Institution short name").inputValue(), "e2e");
+  await fill(lecturer, { Email: "musa@e2e.test", "New password": PW });
+  await button(lecturer, "Activate account").click();
+  await sees(lecturer, "Account created.");
+  // The short name is already filled in.
+  await fill(lecturer, { Email: "musa@e2e.test", Password: PW });
+  await button(lecturer, "Sign in").click();
+  await button(lecturer, "Sign out").waitFor();
+
+  step = "sign-in link";
+  const visitor = await open("/#school=e2e");
+  assert.equal(await visitor.getByLabel("Institution short name").inputValue(), "e2e");
+  await look(visitor, "sign-in");
 
   step = "attendance";
   await button(lecturer, "Start attendance").click();
   await sees(lecturer, "Attendance is open");
   await lecturer.getByRole("img", { name: "QR code for students to scan" }).waitFor();
   const pin = (await lecturer.getByText(/^PIN \d{6}$/).textContent()).slice(4);
+  await look(lecturer, "lecturer-live");
   await student.getByLabel("Class PIN").fill(pin);
   await button(student, "Mark me present").click();
   await sees(student, "Attendance recorded.");
@@ -127,6 +160,7 @@ try {
   await button(lecturer, "Start attendance").waitFor();
   await student.reload();
   await sees(student, "100% (1 of 1)");
+  await look(student, "student-home");
 
   step = "QR link";
   await button(lecturer, "Start attendance").click();

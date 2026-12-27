@@ -11,3 +11,4 @@ export type People = {
   lecturers: { id: string; staffNo: string; fullName: string }[];
   allocations: { code: string; term: string; fullName: string }[];
 };
+export type Me = { name: string; kind: "student" | "lecturer" | "admin"; school: { name: string; slug: string } };
