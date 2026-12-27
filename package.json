@@ -2,10 +2,13 @@
   "name": "aqderi",
   "private": true,
   "scripts": {
-    "test": "node --experimental-strip-types --test tests/unit.test.ts",
-    "db:migrate": "prisma migrate dev",
     "dev": "next dev",
-    "build": "next build"
+    "build": "next build",
+    "typecheck": "next typegen && tsc -p tsconfig.json --incremental false && tsc -p tsconfig.server.json",
+    "lint": "eslint .",
+    "test": "node --experimental-strip-types --test tests/unit.test.ts",
+    "test:db": "sh tests/run-all.sh",
+    "check": "npm run typecheck && npm run lint && npm test && npm run test:db && npm run build"
   },
   "dependencies": {
     "@prisma/client": "6.6.0",
@@ -16,11 +19,21 @@
     "react-dom": "19.1.10"
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
     "@types/node": "22.10.0",
+    "@types/pg": "8.23.1",
     "@types/qrcode": "1.5.5",
     "@types/react": "19.3.3",
+    "eslint": "10.17.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "globals": "17.15.1",
     "prisma": "6.6.0",
     "typescript": "5.8.3",
-    "wrangler": "4.50.0"
-  }
+    "typescript-eslint": "8.77.0",
+    "wrangler": "4.177.0"
+  },
+  "engines": {
+    "node": ">=22.6"
+  },
+  "type": "module"
 }

@@ -19,13 +19,12 @@ test("register, approval, sign-in and session", async () => {
   const call = (p: string, b?: object, cookie = "") => handle(new Request("https://x.test" + p, b
     ? { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify(b) }
     : { headers: { Cookie: cookie } }), db, ctx);
-  let platformKey = "";
   const sql = execFileSync("node", ["--experimental-strip-types", "-e",
     `process.argv.splice(1,0,"x");import("./scripts-admin.ts")`, "root@x.test"],
     { env: { ...process.env, MFA_KEY, ADMIN_PASSWORD: "platform test password" }, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
   const owner = new pg.Client({ connectionString: process.env.OWNER_URL });
   await owner.connect(); await owner.query(sql);
-  platformKey = (await import("../src/server/mfa.ts")).open(sql.split("'").at(-2)!, MFA_KEY).toString("base64");
+  const platformKey = (await import("../src/server/mfa.ts")).open(sql.split("'").at(-2)!, MFA_KEY).toString("base64");
 
   const who = { slug: "gamma", email: "g@gamma.test", password: "a long test password" };
   const reg = { ...who, name: "Gamma College", adminName: "G", type: "COLLEGE_OF_EDUCATION" };
