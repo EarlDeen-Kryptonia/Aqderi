@@ -8,8 +8,8 @@ export default tseslint.config(
   js.configs.recommended,
   tseslint.configs.recommended,
   { languageOptions: { globals: { ...globals.node, ...globals.browser } } },
-  { files: ["app/**/*.tsx"], plugins: { "react-hooks": hooks },
-    rules: { "react-hooks/rules-of-hooks": "error", "react-hooks/exhaustive-deps": "warn" } },
+  { files: ["app/**/*.{ts,tsx}"], plugins: { "react-hooks": hooks },
+    rules: { "react-hooks/rules-of-hooks": "error", "react-hooks/exhaustive-deps": "error" } },
   // The request and database code uses `any` widely. Tighten this when input validation is added.
   { rules: { "@typescript-eslint/no-explicit-any": "off" } },
 );

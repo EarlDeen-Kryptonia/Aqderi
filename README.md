@@ -36,8 +36,8 @@ Run `npm run test:db`, `npm run test:e2e` and `npm run check` as a normal user, 
 ## Where things are
 | Path | Contents |
 |---|---|
-| `app/` | Screens (Next.js, exported as static files) |
-| `src/server/` | API and business rules |
+| `app/` | Screens (Next.js, exported as static files): `screens/`, shared parts in `ui/` and `lib/` |
+| `src/server/` | API and business rules. `input.ts` holds the input checks |
 | `src/worker.ts` | Cloudflare Worker entry point |
 | `db/` | Database migrations. See `db/README.md` |
 | `tests/`, `scripts/` | Tests and local tooling |
