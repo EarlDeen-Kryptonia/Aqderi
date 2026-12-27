@@ -2,6 +2,7 @@
   "name": "aqderi",
   "private": true,
   "scripts": {
+    "local": "sh scripts/local.sh",
     "dev": "next dev",
     "build": "next build",
     "typecheck": "next typegen && tsc -p tsconfig.json --incremental false && tsc -p tsconfig.server.json",

@@ -1,16 +1,53 @@
 # Aqderi
 Attendance management for Nigerian tertiary institutions. Powered by Kryptonia Tech Ltd.
 
-Status: Phase 1 in progress. API: `POST /api/register`, `POST /api/login`, `GET /api/me` plus `/api/mfa/setup`, `/api/mfa/confirm`, `/api/platform/approve` (not deployed). See `docs/ARCHITECTURE.md`.
+Institutions set up their structure, courses and people. Lecturers open attendance for a class, and students mark themselves with a QR code or PIN.
 
-## Checks
-Needs Node 22 and, for the database tests, PostgreSQL 16.
+## Run it on your machine
+You need Node 22 and PostgreSQL 16 (Ubuntu: `sudo apt install postgresql-16`).
 
 ```sh
 npm ci
-npm run check   # types, lint, unit tests, database tests, build
+npm run local
 ```
 
-Individual steps: `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:db` (not as root), `npm run build`.
+Open http://localhost:8787 and sign in:
 
-The SQL files in `prisma/` are the source of truth; `schema.prisma` covers only the first migration.
+| Field | Value |
+|---|---|
+| Institution short name | `demo` |
+| Email | `admin@demo.test` |
+| Password | `local demo password` |
+
+The platform admin (approves new institutions) is `platform@demo.test`, same password, at `/#platform`.
+
+- Data is kept between runs. `npm run local -- --reset` starts fresh. Do that after the SQL files change.
+- Settings are in `.dev.vars`, created from `.dev.vars.example` on the first run.
+- Use test data only. The local database has no password, and the demo password is public.
+- Running on a remote server? Forward the port with `ssh -L 8787:localhost:8787 user@server`, then open the address on your own device.
+- There is no live reload. Restart to see changes. (`npm run dev` shows the screens with live reload, without the API.)
+
+## Check your changes
+```sh
+npm run check   # types, lint, unit tests, database tests, build
+```
+Run `npm run test:db` and `npm run check` as a normal user, not root. GitHub runs the same checks on every push.
+
+## Where things are
+| Path | Contents |
+|---|---|
+| `app/` | Screens (Next.js, exported as static files) |
+| `src/server/` | API and business rules |
+| `src/worker.ts` | Cloudflare Worker entry point |
+| `prisma/` | Database SQL. These files are the source of truth; `schema.prisma` covers only the first migration |
+| `tests/`, `scripts/` | Tests and local tooling |
+| `docs/ARCHITECTURE.md` | Design and roadmap |
+
+API routes are listed at the end of `src/server/api.ts`.
+
+## Deploy
+`sh deploy.sh` sets up the Supabase database and Cloudflare, then builds and deploys. It asks for the Supabase connection string, database password and a Cloudflare API token.
+
+- It commits the deployment settings and pushes to `main`.
+- It does **not** yet apply new SQL files to a database that is already set up.
+- MFA is off while `REQUIRE_MFA` is `"false"` in `wrangler.jsonc`. Set it to `"true"` before real use.
