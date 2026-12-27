@@ -5,7 +5,7 @@ Powered by Kryptonia Tech Ltd
 The hard problems are tenant isolation, differing academic structures, trustworthy attendance evidence and unreliable connectivity. Integrity (Module A) and Intelligence (Module B) are core from the first schema.
 
 ## 2. System architecture
-A modular monolith: Next.js + TypeScript (web and PWA), a server-only service layer, PostgreSQL via Prisma, Cloudflare Queues for imports, reports, rollups and notifications, and R2 storage.
+A modular monolith: Next.js + TypeScript (web and PWA), a server-only service layer, PostgreSQL (plain SQL migrations), Cloudflare Queues for imports, reports, rollups and notifications, and R2 storage.
 Request path: session → tenant context → permission check → validation (Zod) → transaction → audit.
 
 ## 3. Database design
@@ -16,7 +16,7 @@ Request path: session → tenant context → permission check → validation (Zo
 - **Integrity:** VerificationEvent, RiskFlag, Investigation
 - **Platform services:** Notification, Announcement, AuditLog, ApiKey, Webhook
 
-`prisma/schema.prisma` currently holds identity, organisation and audit. The rest arrives with its phase.
+The tables built so far are defined in `db/migrations/`. The rest arrives with its phase.
 
 A record has two separate fields. **status** is present, absent, late or excused. **state** is confirmed, pending or disputed. A disputed "present" then stays distinguishable in every report.
 
@@ -77,6 +77,6 @@ Testing runs at every phase, not only in phase 6.
 - **Hyperdrive query caching must be disabled.** Tenant filtering happens in RLS, not in the query text, so a cached result could be served to another institution.
 - Keep each tenant context and its queries in one transaction.
 - Memory is limited to 128 MB per isolate, so scrypt uses N=2^15, r=8, p=3. Load-test concurrent logins.
-- The API uses node-postgres directly; Prisma is kept for the schema.
+- The API uses node-postgres directly.
 
 On the free plan, scrypt runs in a Durable Object (`Hasher`). Free plan limits suit a trial only; large CSV imports may exceed the 10 ms CPU limit.

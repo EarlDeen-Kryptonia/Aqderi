@@ -12,7 +12,6 @@
     "check": "npm run typecheck && npm run lint && npm test && npm run test:db && npm run build"
   },
   "dependencies": {
-    "@prisma/client": "6.6.0",
     "next": "16.5.1",
     "pg": "8.13.1",
     "qrcode": "1.5.4",
@@ -28,7 +27,6 @@
     "eslint": "10.17.0",
     "eslint-plugin-react-hooks": "7.1.1",
     "globals": "17.15.1",
-    "prisma": "6.6.0",
     "typescript": "5.8.3",
     "typescript-eslint": "8.77.0",
     "wrangler": "4.177.0"

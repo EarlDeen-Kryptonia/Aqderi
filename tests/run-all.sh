@@ -14,6 +14,7 @@ initdb -D "$DIR/data" -U postgres --auth=trust >/dev/null
 pg_ctl -D "$DIR/data" -l "$DIR/log" -w -o "-p $PORT -k $DIR -c listen_addresses=127.0.0.1" start >/dev/null
 export PGHOST=127.0.0.1 PGPORT="$PORT" PGUSER=postgres
 sh tests/run-db.sh
+sh tests/migrate.sh
 URL="127.0.0.1:$PORT/aqderi_test"
 DATABASE_URL="postgresql://aqderi_app@$URL" PLATFORM_URL="postgresql://aqderi_platform@$URL" \
   OWNER_URL="postgresql://aqderi_owner@$URL" node --experimental-strip-types --test tests/api.test.ts

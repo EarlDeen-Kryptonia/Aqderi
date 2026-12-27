@@ -21,7 +21,7 @@ Open http://localhost:8787 and sign in:
 
 The platform admin (approves new institutions) is `platform@demo.test`, same password, at `/#platform`.
 
-- Data is kept between runs. `npm run local -- --reset` starts fresh. Do that after the SQL files change.
+- Data is kept between runs. `npm run local -- --reset` starts fresh.
 - Settings are in `.dev.vars`, created from `.dev.vars.example` on the first run.
 - Use test data only. The local database has no password, and the demo password is public.
 - Running on a remote server? Forward the port with `ssh -L 8787:localhost:8787 user@server`, then open the address on your own device.
@@ -39,7 +39,7 @@ Run `npm run test:db` and `npm run check` as a normal user, not root. GitHub run
 | `app/` | Screens (Next.js, exported as static files) |
 | `src/server/` | API and business rules |
 | `src/worker.ts` | Cloudflare Worker entry point |
-| `prisma/` | Database SQL. These files are the source of truth; `schema.prisma` covers only the first migration |
+| `db/` | Database migrations. See `db/README.md` |
 | `tests/`, `scripts/` | Tests and local tooling |
 | `docs/ARCHITECTURE.md` | Design and roadmap |
 
@@ -49,5 +49,5 @@ API routes are listed at the end of `src/server/api.ts`.
 `sh deploy.sh` sets up the Supabase database and Cloudflare, then builds and deploys. It asks for the Supabase connection string, database password and a Cloudflare API token.
 
 - It commits the deployment settings and pushes to `main`.
-- It does **not** yet apply new SQL files to a database that is already set up.
+- It applies new database migrations, and asks you to confirm a backup first if the database already has tables.
 - MFA is off while `REQUIRE_MFA` is `"false"` in `wrangler.jsonc`. Set it to `"true"` before real use.

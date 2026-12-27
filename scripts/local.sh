@@ -37,12 +37,7 @@ if [ "$(sql -d postgres -c "SELECT count(*) FROM pg_database WHERE datname='aqde
   done
   sql -d postgres -c 'CREATE DATABASE aqderi_local OWNER aqderi_owner'
 fi
-if [ -z "$(sql -d aqderi_local -c "SELECT to_regclass('public.\"Institution\"')")" ]; then
-  # One transaction, so a failure leaves nothing half-made.
-  PGOPTIONS='-c role=aqderi_owner' sql -d aqderi_local -1 \
-    -f prisma/migrations/0001_init/migration.sql -f prisma/rls.sql -f prisma/onboarding.sql \
-    $(for f in prisma/migrations/000[2-8]_*.sql; do printf -- '-f %s ' "$f"; done) >/dev/null
-fi
+PGOPTIONS='-c role=aqderi_owner' PGDATABASE=aqderi_local sh scripts/migrate.sh
 
 if [ ! -f .dev.vars ]; then
   KEY=$(node -e 'console.log(require("crypto").randomBytes(32).toString("base64"))')
