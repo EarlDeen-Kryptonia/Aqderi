@@ -15,6 +15,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npx playwright install --with-deps chromium
       - run: npm run check
       - run: npx wrangler deploy --dry-run
       - run: npm audit --omit=dev --audit-level=high

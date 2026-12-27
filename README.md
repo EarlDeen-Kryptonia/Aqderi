@@ -29,9 +29,9 @@ The platform admin (approves new institutions) is `platform@demo.test`, same pas
 
 ## Check your changes
 ```sh
-npm run check   # types, lint, unit tests, database tests, build
+npm run check   # types, lint, unit, database and browser tests, build
 ```
-Run `npm run test:db` and `npm run check` as a normal user, not root. GitHub runs the same checks on every push.
+Run `npm run test:db`, `npm run test:e2e` and `npm run check` as a normal user, not root. The browser test needs `npx playwright install chromium` once. GitHub runs the same checks on every push.
 
 ## Where things are
 | Path | Contents |
