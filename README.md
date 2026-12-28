@@ -4,7 +4,7 @@ Attendance management for Nigerian tertiary institutions. Powered by Kryptonia T
 Institutions set up their structure, courses and people. Lecturers open attendance for a class, and students mark themselves with a QR code or PIN.
 
 ## The location check
-A shared code should not work from the hostel. When a lecturer opens attendance, their phone's position is taken as the class. A student who marks from more than about 100 m away (plus both phones' margin of error, up to 250 m more), or who shares no usable position, is **held for the lecturer** to confirm or mark absent. Held students don't count until then, and the class can't be ended while any are waiting.
+A shared code should not work from the hostel. When a lecturer opens attendance, their phone's position is taken as the class. A student who marks from more than about 100 m away (plus both phones' margin of error, up to 250 m more), or who shares no usable position, is **held for the lecturer** to confirm or mark absent. A student whose location matches is approved without a tap, and the lecturer can still mark them absent while the class is open. Held students don't count until decided, and the class can't be ended while any are waiting.
 
 Student positions are checked once and never stored. The class position is deleted when the class ends. Phone positions can be faked and are rough indoors, so this deters proxies but cannot prove presence. A head count is still worthwhile.
 

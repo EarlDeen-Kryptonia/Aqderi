@@ -49,13 +49,20 @@ export default function LiveClass({ sessionId, run, ended }: Props) {
             await refresh();
           })}>Turn on location check</button></>}
       <p>{live.records.length} recorded{waiting > 0 && `, ${waiting} waiting for you`}</p>
-      <ul>{live.records.map((r) => <li key={r.matricNo} className={r.state === "CONFIRMED" ? undefined : "waiting"}><span>{r.fullName}<small>{r.matricNo}</small></span>
-        <span>{r.status.toLowerCase()}{r.state !== "CONFIRMED" && ", " + r.state.toLowerCase()}
-          {r.reasons.length > 0 && <small>{r.reasons.join(", ").replaceAll("_", " ").toLowerCase()}</small>}</span>
-        {r.state !== "CONFIRMED" && <span className="decide">
-          <button onClick={() => act("/api/classes/mark", { matricNo: r.matricNo, status: r.status, reason: "Confirmed by lecturer in class" })} aria-label={`Confirm ${r.matricNo}`}>Confirm</button>
-          <button onClick={() => act("/api/classes/mark", { matricNo: r.matricNo, status: "ABSENT", reason: "Rejected by lecturer in class" })} aria-label={`Mark ${r.matricNo} absent`}>Mark absent</button>
-        </span>}</li>)}</ul>
+      {/* Matching locations are approved without a tap. The lecturer can still overrule any record. */}
+      <ul>{live.records.map((r) => {
+        const held = r.state !== "CONFIRMED";
+        const set = (status: string, reason: string) => act("/api/classes/mark", { matricNo: r.matricNo, status, reason });
+        return <li key={r.matricNo} className="record"><span>{r.fullName}<small>{r.matricNo}</small></span>
+          <span>{r.status.toLowerCase()}{held && ", " + r.state.toLowerCase()}
+            {r.reasons.length > 0 && <small>{r.reasons.join(", ").replaceAll("_", " ").toLowerCase()}</small>}</span>
+          <span className={held ? "decide" : undefined}>
+            {held && <button onClick={() => set(r.status, "Confirmed by lecturer in class")} aria-label={`Confirm ${r.matricNo}`}>Confirm</button>}
+            {!held && r.status === "ABSENT"
+              ? <button onClick={() => set("PRESENT", "Marked present by lecturer in class")} aria-label={`Mark ${r.matricNo} present`}>Mark present</button>
+              : <button onClick={() => set("ABSENT", "Marked absent by lecturer in class")} aria-label={`Mark ${r.matricNo} absent`}>Mark absent</button>}
+          </span></li>;
+      })}</ul>
       {live.flags.length > 0 && <><h2>To review</h2><ul className="tree">{live.flags.map((f, i) =>
         <li key={i}>{f.matricNo}: {f.type.replaceAll("_", " ").toLowerCase()}</li>)}</ul></>}
       <form onSubmit={(e) => {

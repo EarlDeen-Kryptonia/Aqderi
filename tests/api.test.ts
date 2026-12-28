@@ -137,6 +137,8 @@ test("register, approval, sign-in and session", async () => {
   assert.equal((await as(one.cookie, "/api/attend", { code: pin, deviceId: "phone-b", ...room })).status, 409);
   const mark = { ...id, matricNo: "G/1", status: "ABSENT", reason: "Not in the room" };
   assert.equal((await as(l.cookie, "/api/classes/mark", mark)).status, 200);
+  // The lecturer's decision stands, even if the student marks again from inside the class.
+  assert.equal((await as(s.cookie, "/api/attend", { code: pin, deviceId: "phone-a", ...room })).status, 409);
   assert.equal((await as(l.cookie, "/api/classes/end", id)).status, 200);
   assert.equal((await as(one.cookie, "/api/attend", { code: pin, deviceId: "x" })).status, 404);
   assert.equal((await as(s.cookie, "/api/my-attendance")).courses[0].attended, 1);

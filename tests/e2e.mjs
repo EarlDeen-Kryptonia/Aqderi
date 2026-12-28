@@ -159,6 +159,12 @@ try {
   await button(student, "Mark me present").click();
   await sees(student, "Attendance recorded.");
   await sees(lecturer, "1 recorded");
+  // Approved by location, and the lecturer can still overrule it.
+  assert.equal(await button(lecturer, "Confirm M/1").count(), 0);
+  await button(lecturer, "Mark M/1 absent").click();
+  await button(lecturer, "Mark M/1 present").click();
+  await button(lecturer, "Mark M/1 absent").waitFor();
+  await look(lecturer, "lecturer-approved");
   await fill(lecturer, { "Matric number": "M/2", Status: "EXCUSED", Reason: "Sick note" });
   await button(lecturer, "Mark manually").click();
   await sees(lecturer, "2 recorded");
