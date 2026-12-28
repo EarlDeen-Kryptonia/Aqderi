@@ -24,13 +24,13 @@ li button { width: auto; margin: 0; }
 footer { font-size: .85rem; padding-bottom: 16px; }
 ul.tree li { display: block; }
 ul.tree ul { padding-left: 16px; }
-nav { display: flex; gap: 4px; position: sticky; top: 0; z-index: 2; background: var(--paper); padding: 8px 0; }
+nav { display: flex; flex-wrap: wrap; gap: 4px; position: sticky; top: 0; z-index: 2; background: var(--paper); padding: 8px 0; }
 nav button { background: none; color: inherit; border: 1px solid var(--rule); }
 nav button[aria-pressed="true"] { border-bottom: 3px solid var(--margin); }
 header { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 3px double var(--rule); }
 header h1 { border: 0; }
 header button { width: auto; margin: 0; }
-nav button { margin: 0; padding: 12px 2px; font-size: .9rem; }
+nav button { flex: 1 1 auto; width: auto; margin: 0; padding: 12px 6px; font-size: .9rem; }
 details { border-bottom: 1px solid var(--rule); }
 summary { padding: 14px 0; font-weight: 600; cursor: pointer; }
 details form { padding-bottom: 16px; }

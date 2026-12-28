@@ -20,7 +20,10 @@ async function open(path = "/") {
 }
 // Fails if anything pushes the page wider than the phone. Saves a picture when SHOTS is set.
 async function look(page, name) {
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${name} scrolls sideways`);
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth ? [] :
+    [...document.querySelectorAll("body *")].filter((e) => e.getBoundingClientRect().right > innerWidth)
+      .map((e) => `${e.tagName} "${e.textContent.slice(0, 30)}"`).slice(0, 5));
+  assert.deepEqual(wide, [], `${name} scrolls sideways`);
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` });
 }
 const button = (p, name) => p.getByRole("button", { name, exact: true });
