@@ -78,7 +78,15 @@ try {
   await page.reload();
   await page.getByLabel("Platform admin email").fill("platform@demo.test");
   await page.getByLabel("Password").fill(PW);
+  await button("Show pending").click(); // never used a code, so this issues a key
+  await sees("Set up your authenticator app.");
+  await look("platform-setup");
+  const platformSecret = decode((await page.locator("p.key").textContent()).replaceAll(" ", ""));
+  await page.getByLabel("6-digit authenticator code").fill(totp(platformSecret));
   await button("Show pending").click();
+  await sees("No institutions are waiting.");
+  await page.getByLabel("6-digit authenticator code").fill("");
+  await button("Show pending").click(); // once used, the password alone is refused
   await sees("Sign-in failed.");
 
   assert.deepEqual(errors, []);
