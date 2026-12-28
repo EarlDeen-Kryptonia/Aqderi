@@ -31,8 +31,14 @@ test("register, approval, sign-in and session", async () => {
   assert.equal((await call("/api/register", reg)).status, 201);
   assert.equal((await call("/api/register", reg)).status, 409);
   assert.equal((await call("/api/login", who)).status, 401); // still pending
-  const ok = await call("/api/platform/approve", { email: "root@x.test", password: "platform test password",
-    code: totp(Buffer.from(platformKey, "base64")), slug: "gamma" });
+  // Before any code has been accepted, the password can set up a new authenticator key.
+  const admin1 = { email: "root@x.test", password: "platform test password" };
+  assert.equal((await call("/api/platform/approve", { ...admin1, password: "wrong password!!" })).status, 401);
+  const { setup } = (await (await call("/api/platform/approve", admin1)).json()) as any;
+  assert.notDeepEqual(decode(setup.key), Buffer.from(platformKey, "base64"));
+  const old = totp(Buffer.from(platformKey, "base64"));
+  if (old !== totp(decode(setup.key))) assert.equal((await call("/api/platform/approve", { ...admin1, code: old })).status, 401);
+  const ok = await call("/api/platform/approve", { ...admin1, code: totp(decode(setup.key)), slug: "gamma" });
   assert.equal(ok.status, 200);
   const first = await call("/api/login", who);
   const cookie = first.headers.get("Set-Cookie")!.split(";")[0];
