@@ -17,4 +17,4 @@ sh tests/run-db.sh
 sh tests/migrate.sh
 URL="127.0.0.1:$PORT/aqderi_test"
 DATABASE_URL="postgresql://aqderi_app@$URL" PLATFORM_URL="postgresql://aqderi_platform@$URL" \
-  OWNER_URL="postgresql://aqderi_owner@$URL" node --experimental-strip-types --test tests/api.test.ts
+  OWNER_URL="postgresql://aqderi_owner@$URL" node --experimental-strip-types --test --test-force-exit tests/api.test.ts

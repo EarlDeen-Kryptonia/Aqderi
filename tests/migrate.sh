@@ -10,22 +10,23 @@ export PGDATABASE=aqderi_test
 psql -q -d postgres -c 'CREATE DATABASE aqderi_old OWNER aqderi_owner'
 export PGDATABASE=aqderi_old PGOPTIONS='-c role=aqderi_owner'
 for f in db/migrations/000[1-8]_*.sql; do psql -X -q -v ON_ERROR_STOP=1 -f "$f" >/dev/null; done
-[ -z "$(sh scripts/migrate.sh --pending)" ] || fail "old database shows pending changes"
+NEW=$(ls db/migrations/*.sql | sed 's|.*/||; s|\.sql$||' | grep -v '^000[1-8]_' || true)
+[ "$(sh scripts/migrate.sh --pending)" = "$NEW" ] || fail "old database lists the wrong pending changes"
 [ "$(one "SELECT to_regclass('public.schema_migrations') IS NULL")" = t ] || fail "--pending changed the database"
 sh scripts/migrate.sh >/dev/null
-[ "$(one 'SELECT count(*) FROM schema_migrations')" = 8 ] || fail "old database was not recorded"
+[ "$(one 'SELECT count(*) FROM schema_migrations')" = "$(ls db/migrations/*.sql | wc -l | tr -d ' ')" ] || fail "old database was not recorded"
 
 # A new file applies once. A broken one leaves nothing behind. An edited one is refused.
 TMP=$(mktemp -d); cp db/migrations/*.sql "$TMP"
 export MIGRATIONS_DIR="$TMP"
-echo 'CREATE TABLE "Extra" (id int);' > "$TMP/0009_extra.sql"
-[ "$(sh scripts/migrate.sh --pending)" = 0009_extra ] || fail "new file not listed"
+echo 'CREATE TABLE "Extra" (id int);' > "$TMP/0098_extra.sql"
+[ "$(sh scripts/migrate.sh --pending)" = 0098_extra ] || fail "new file not listed"
 sh scripts/migrate.sh >/dev/null
 [ -z "$(sh scripts/migrate.sh)" ] || fail "new file applied twice"
-printf 'CREATE TABLE "Half" (id int);\nSELECT broken;\n' > "$TMP/0010_broken.sql"
+printf 'CREATE TABLE "Half" (id int);\nSELECT broken;\n' > "$TMP/0099_broken.sql"
 if sh scripts/migrate.sh >/dev/null 2>&1; then fail "broken file accepted"; fi
 [ "$(one "SELECT to_regclass('public.\"Half\"') IS NULL")" = t ] || fail "broken file left a table"
-rm "$TMP/0010_broken.sql"; echo '-- changed' >> "$TMP/0009_extra.sql"
+rm "$TMP/0099_broken.sql"; echo '-- changed' >> "$TMP/0098_extra.sql"
 if sh scripts/migrate.sh >/dev/null 2>&1; then fail "edited file accepted"; fi
 rm -rf "$TMP"; unset MIGRATIONS_DIR
 

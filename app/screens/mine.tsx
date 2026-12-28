@@ -1,10 +1,18 @@
 // The home screen for students and lecturers: their own courses.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
+import { whereAmI } from "../lib/location";
 import LiveClass from "./live-class";
 
 type Course = { courseId: string; termId: string; code: string; title: string; term: string; students: number };
 type History = { code: string; term: string; attended: number; held: number; unconfirmed: number };
+
+// Why a record is waiting, in words for the student.
+const waiting: Record<string, string> = {
+  NO_LOCATION: "Your location wasn’t shared. Allow it and send the PIN again, or ask your lecturer to confirm you.",
+  IMPRECISE_LOCATION: "Your location isn’t exact enough. Move near a window and send the PIN again, or ask your lecturer to confirm you.",
+  FAR_FROM_CLASS: "You seem to be away from the class. If you are in it, ask your lecturer to confirm you.",
+};
 
 const deviceId = () => {
   try {
@@ -25,8 +33,11 @@ export default function Mine({ student }: { student: boolean }) {
     try { setMessage(""); await work(); } catch (e) { setMessage((e as Error).message); }
   }, []);
   const attend = useCallback((code: string, sessionId = "") => run(async () => {
-    const r = await api("/api/attend", { code, sessionId, deviceId: deviceId() });
-    setMessage(r.state === "PENDING" ? "Recorded, waiting for your lecturer to confirm." : "Attendance recorded.");
+    setMessage("Checking your location…");
+    const place = await whereAmI();
+    const r = await api("/api/attend", { code, sessionId, deviceId: deviceId(), ...place });
+    setMessage(r.state !== "PENDING" ? "Attendance recorded."
+      : `Not confirmed yet. ${waiting[r.location] ?? "Ask your lecturer to confirm you."}`);
   }), [run]);
 
   useEffect(() => {
@@ -50,8 +61,9 @@ export default function Mine({ student }: { student: boolean }) {
         e.preventDefault();
         void attend(String(new FormData(e.currentTarget).get("code")));
       }}>
-        <label>Class PIN<input className="pin" name="code" required inputMode="numeric" pattern="\d{6}" maxLength={6} /></label>
+        <label>Class PIN<input className="pin" name="code" required onFocus={() => void whereAmI()} inputMode="numeric" pattern="\d{6}" maxLength={6} /></label>
         <button>Mark me present</button>
+        <small>Your location is checked once, to confirm you are in class. It is not saved.</small>
       </form>}
 
       {open && <LiveClass sessionId={open} run={run} ended={() => setOpen("")} />}
@@ -62,7 +74,10 @@ export default function Mine({ student }: { student: boolean }) {
           <small>{c.term}{!student && `, ${c.students} students`}</small>
           {h && <small>{h.held ? `${Math.round((100 * h.attended) / h.held)}% (${h.attended} of ${h.held})` : "No confirmed classes yet"}{h.unconfirmed > 0 && `, ${h.unconfirmed} unconfirmed`}</small>}
           {!student && !open && <button onClick={() => run(async () => {
-            setOpen((await api("/api/classes", { termId: c.termId, courseId: c.courseId, minutes: 30 })).sessionId);
+            setMessage("Finding the class location…");
+            const place = await whereAmI();
+            setOpen((await api("/api/classes", { termId: c.termId, courseId: c.courseId, minutes: 30, ...place })).sessionId);
+            setMessage("");
           })}>Start attendance</button>}
         </li>;
       })}</ul>

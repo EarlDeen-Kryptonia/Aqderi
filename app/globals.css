@@ -21,6 +21,9 @@ button:disabled { opacity: .5; }
 ul { padding: 0; }
 li { list-style: none; display: flex; gap: 12px; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--rule); padding: 10px 0; }
 li button { width: auto; margin: 0; }
+li.waiting { flex-wrap: wrap; }
+.decide { display: flex; gap: 8px; width: 100%; }
+.decide button { flex: 1; }
 footer { font-size: .85rem; padding-bottom: 16px; }
 ul.tree li { display: block; }
 ul.tree ul { padding-left: 16px; }

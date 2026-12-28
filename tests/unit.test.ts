@@ -4,6 +4,7 @@ import { hashPassword, verifyPassword, totp } from "../src/server/auth.ts";
 import { withinLimits, type Limiters } from "../src/server/limits.ts";
 import { can } from "../src/server/rbac.ts";
 import { optional, parse, required } from "../src/server/input.ts";
+import { distance, placeProblem, readPlace } from "../src/server/location.ts";
 
 test("password hashing", async () => {
   const h = await hashPassword("correct horse battery");
@@ -43,4 +44,19 @@ test("rate limits count signed-in people individually and attempts per account",
   for (let i = 0; i < 10; i++) assert.equal(await post("/api/login", { slug: "a", email: "x@y.z" }), true);
   assert.equal(await post("/api/login", { slug: "a", email: "X@Y.Z " }), false);
   assert.equal(await post("/api/login", { slug: "a", email: "other@y.z" }), true);
+});
+
+test("location check passes people near the class and questions the rest", () => {
+  const room = { lat: 6.5, lng: 3.4, accuracy: 20 };
+  const north = (metres: number, accuracy = 20) => ({ lat: room.lat + metres / 111_195, lng: room.lng, accuracy });
+  assert.ok(Math.abs(distance(room, north(1000)) - 1000) < 1);
+  assert.equal(placeProblem(room, north(0)), null);
+  assert.equal(placeProblem(room, north(135)), null); // inside 100 m plus both phones' error
+  assert.equal(placeProblem(room, north(145)), "FAR_FROM_CLASS");
+  assert.equal(placeProblem(room, null), "NO_LOCATION");
+  assert.equal(placeProblem(room, north(0, 5000)), "IMPRECISE_LOCATION");
+  assert.equal(placeProblem(room, north(20000, 5000)), "FAR_FROM_CLASS");
+  assert.equal(placeProblem(null, null), null); // the lecturer shared no position
+  for (const bad of [{}, { lat: 91, lng: 0, accuracy: 1 }, { lat: "6.5", lng: 3.4, accuracy: 1 }, { lat: 6.5, lng: 3.4, accuracy: -1 }])
+    assert.equal(readPlace(bad), null);
 });

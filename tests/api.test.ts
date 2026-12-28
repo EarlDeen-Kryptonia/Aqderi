@@ -109,22 +109,45 @@ test("register, approval, sign-in and session", async () => {
   await add("/api/students/status", { matricNo: "G/1", status: "ACTIVE", reason: "Returned" });
   await add("/api/registrations", cls);
   const one = await enter("student", "G/1", "aisha@gamma.test");
-  const started = await as(l.cookie, "/api/classes", { termId: slot.termId, courseId: slot.courseId });
+  const room = { lat: 6.5, lng: 3.4, accuracy: 20 };
+  const faraway = { lat: 6.6, lng: 3.4, accuracy: 20 };
+  const started = await as(l.cookie, "/api/classes", { termId: slot.termId, courseId: slot.courseId, ...room });
   assert.equal(started.status, 201);
   const id = { sessionId: started.sessionId };
+  // Starting again returns the same class, so a reloaded page can carry on.
+  const again = await as(l.cookie, "/api/classes", { termId: slot.termId, courseId: slot.courseId });
+  assert.deepEqual([again.status, again.sessionId], [200, id.sessionId]);
   assert.equal((await as(s.cookie, "/api/classes/live", id)).status, 403);
   const { code: pin } = await as(l.cookie, "/api/classes/live", id);
   const wrong = pin === "000000" ? "111111" : "000000";
   assert.equal((await as(s.cookie, "/api/attend", { code: wrong, deviceId: "phone-a" })).status, 400);
-  assert.equal((await as(s.cookie, "/api/attend", { code: pin, deviceId: "phone-a" })).state, "CONFIRMED");
-  assert.equal((await as(s.cookie, "/api/attend", { code: pin, deviceId: "phone-a" })).status, 409);
-  assert.equal((await as(one.cookie, "/api/attend", { code: pin, deviceId: "phone-a" })).state, "PENDING"); // shared phone
+  // Away from class it is held, without recording where the student was. From inside class it confirms.
+  const away = await as(s.cookie, "/api/attend", { code: pin, deviceId: "phone-a", ...faraway });
+  assert.deepEqual([away.status, away.state, away.location], ["PRESENT", "PENDING", "FAR_FROM_CLASS"]);
+  const silent = await as(s.cookie, "/api/attend", { code: pin, deviceId: "phone-a" });
+  assert.deepEqual([silent.status, silent.state, silent.location], ["PRESENT", "PENDING", "NO_LOCATION"]);
+  const held = await as(l.cookie, "/api/classes/live", id);
+  assert.equal(held.checksLocation, true);
+  assert.deepEqual(held.records[0].reasons, ["FAR_FROM_CLASS"]);
+  assert.equal((await as(l.cookie, "/api/classes/end", id)).status, 409);
+  assert.equal((await as(s.cookie, "/api/attend", { code: pin, deviceId: "phone-a", ...room })).state, "CONFIRMED");
+  assert.equal((await as(s.cookie, "/api/attend", { code: pin, deviceId: "phone-a", ...room })).status, 409);
+  assert.equal((await as(one.cookie, "/api/attend", { code: pin, deviceId: "phone-a", ...room })).state, "PENDING"); // shared phone
+  // Trying again from another phone does not clear a shared-phone hold.
+  assert.equal((await as(one.cookie, "/api/attend", { code: pin, deviceId: "phone-b", ...room })).status, 409);
   const mark = { ...id, matricNo: "G/1", status: "ABSENT", reason: "Not in the room" };
   assert.equal((await as(l.cookie, "/api/classes/mark", mark)).status, 200);
   assert.equal((await as(l.cookie, "/api/classes/end", id)).status, 200);
   assert.equal((await as(one.cookie, "/api/attend", { code: pin, deviceId: "x" })).status, 404);
   assert.equal((await as(s.cookie, "/api/my-attendance")).courses[0].attended, 1);
   assert.equal((await as(one.cookie, "/api/my-attendance")).courses[0].attended, 0);
+  // A class opened without a position can be given one later, once.
+  const later = await as(l.cookie, "/api/classes", { termId: slot.termId, courseId: slot.courseId });
+  const open2 = { sessionId: later.sessionId };
+  assert.equal((await as(l.cookie, "/api/classes/live", open2)).checksLocation, false);
+  assert.equal((await as(l.cookie, "/api/classes/location", { ...open2, ...room, accuracy: 900 })).status, 400);
+  assert.equal((await as(l.cookie, "/api/classes/location", { ...open2, ...room })).status, 200);
+  assert.equal((await as(l.cookie, "/api/classes/live", open2)).checksLocation, true);
   const profile = (await (await call("/api/me", undefined, cookie)).json()) as any;
   assert.deepEqual(profile.school, { name: "Gamma College", slug: "gamma" });
   // Unexpected input gets a clear refusal, never a server error.

@@ -3,12 +3,19 @@ import { totp, verifyTotp, hashToken } from "./auth.ts";
 import { z } from "zod";
 import type { Db, Reply } from "./http.ts";
 import { optional, parse, required } from "./input.ts";
+import { MAX_ACCURACY, placeProblem, readPlace } from "./location.ts";
 
-export type AttendKind = "start" | "live" | "end" | "mark" | "attend" | "mine";
+export type AttendKind = "start" | "place" | "live" | "end" | "mark" | "attend" | "mine";
 const no = (status: number, error: string): Reply => [status, { error }];
 const request = {
   sessionId: optional(100), termId: optional(100), courseId: optional(100), code: optional(6), deviceId: optional(100),
   minutes: z.coerce.number().catch(30),
+};
+
+/** A class position too vague to compare against is no position. */
+const roomPlace = (body: unknown) => {
+  const place = readPlace(body);
+  return place && place.accuracy <= MAX_ACCURACY ? place : null;
 };
 
 /** Call inside the tenant transaction. */
@@ -30,7 +37,7 @@ export async function attendance(db: Db, inst: string, userId: string, kind: Att
 
     // A typed PIN has no session id, so try every open class the student is registered for.
     const open = await q(
-      `SELECT s.id, s.secret, now() > s."startedAt" + interval '15 minutes' AS late FROM "ClassSession" s
+      `SELECT s.id, s.secret, s.lat, s.lng, s.accuracy, now() > s."startedAt" + interval '15 minutes' AS late FROM "ClassSession" s
        JOIN "Registration" r ON r."termId"=s."termId" AND r."courseId"=s."courseId" AND r."studentId"=$1
        WHERE s."endedAt" IS NULL AND s."closesAt">now() AND ($2='' OR s.id=$2)`, [me.id, b.sessionId]);
     if (!open.length) return no(404, "No attendance is open for your courses.");
@@ -46,14 +53,29 @@ export async function attendance(db: Db, inst: string, userId: string, kind: Att
     const device = b.deviceId ? hashToken(b.deviceId) : null;
     const [shared] = await q('SELECT 1 FROM "Attendance" WHERE "sessionId"=$1 AND "deviceHash"=$2 AND "studentId"<>$3', [s.id, device, me.id]);
     const [last] = await q('SELECT "deviceHash" AS d FROM "Attendance" WHERE "studentId"=$1 AND "deviceHash" IS NOT NULL ORDER BY "markedAt" DESC LIMIT 1', [me.id]);
+    const where = placeProblem(readPlace(s), readPlace(body));
     // A flag asks for review. It never marks anyone absent or dishonest.
-    const state = shared || !device ? "PENDING" : "CONFIRMED";
-    const saved = await q(`INSERT INTO "Attendance" VALUES ($1,$2,$3,$4,$5,'CODE',$6)
-      ON CONFLICT DO NOTHING RETURNING status`, [inst, s.id, me.id, s.late ? "LATE" : "PRESENT", state, device]);
-    if (!saved.length) { await flag(s.id, "DUPLICATE"); return no(409, "You have already been recorded."); }
+    const state = shared || !device || where ? "PENDING" : "CONFIRMED";
+
+    const [mine] = await q('SELECT status, state, method FROM "Attendance" WHERE "sessionId"=$1 AND "studentId"=$2', [s.id, me.id]);
+    if (mine) {
+      // Someone who is waiting only because of their location may try again.
+      const [held] = await q(`SELECT 1 FROM "VerificationEvent" WHERE "sessionId"=$1 AND "studentId"=$2 AND type='SHARED_DEVICE'`, [s.id, me.id]);
+      if (mine.method !== "CODE" || mine.state !== "PENDING" || held) {
+        await flag(s.id, "DUPLICATE");
+        return no(409, "You have already been recorded.");
+      }
+      if (state === "CONFIRMED") {
+        await db.query(`UPDATE "Attendance" SET state=$3, "deviceHash"=$4 WHERE "sessionId"=$1 AND "studentId"=$2`, [s.id, me.id, state, device]);
+      }
+      return [200, { status: mine.status, state, location: where }];
+    }
+    const status = s.late ? "LATE" : "PRESENT";
+    await db.query(`INSERT INTO "Attendance" VALUES ($1,$2,$3,$4,$5,'CODE',$6)`, [inst, s.id, me.id, status, state, device]);
     if (shared) await flag(s.id, "SHARED_DEVICE");
+    if (where) await flag(s.id, where);
     if (last && last.d !== device) await flag(s.id, "NEW_DEVICE");
-    return [201, { status: saved[0].status, state }];
+    return [201, { status, state, location: where }];
   }
 
   const [lecturer] = await q('SELECT id FROM "Lecturer" WHERE "userId"=$1', [userId]);
@@ -65,25 +87,46 @@ export async function attendance(db: Db, inst: string, userId: string, kind: Att
       [b.termId, b.courseId, lecturer.id]);
     if (!slot) return no(403, "You are not assigned to this course.");
     const id = randomUUID();
-    const made = await q(`INSERT INTO "ClassSession"(id,"institutionId","termId","courseId","lecturerId",secret,"closesAt")
-      VALUES ($1,$2,$3,$4,$5,$6, now() + make_interval(mins => $7)) ON CONFLICT DO NOTHING RETURNING id`,
-      [id, inst, b.termId, b.courseId, lecturer.id, randomBytes(20).toString("base64"), minutes]);
-    return made.length ? [201, { sessionId: id }] : no(409, "Attendance for this course is already open.");
+    const room = roomPlace(body);
+    const made = await q(`INSERT INTO "ClassSession"(id,"institutionId","termId","courseId","lecturerId",secret,"closesAt",lat,lng,accuracy)
+      VALUES ($1,$2,$3,$4,$5,$6, now() + make_interval(mins => $7), $8,$9,$10) ON CONFLICT DO NOTHING RETURNING id`,
+      [id, inst, b.termId, b.courseId, lecturer.id, randomBytes(20).toString("base64"), minutes,
+        room?.lat ?? null, room?.lng ?? null, room?.accuracy ?? null]);
+    if (made.length) return [201, { sessionId: id }];
+    // A lecturer who reloaded the page gets their open class back.
+    const [mine] = await q('SELECT id FROM "ClassSession" WHERE "termId"=$1 AND "courseId"=$2 AND "lecturerId"=$3 AND "endedAt" IS NULL',
+      [b.termId, b.courseId, lecturer.id]);
+    return mine ? [200, { sessionId: mine.id }] : no(409, "Attendance for this course is already open.");
   }
 
   const [s] = await q(`SELECT * FROM "ClassSession" WHERE id=$1 AND "lecturerId"=$2 FOR UPDATE`, [b.sessionId, lecturer.id]);
   if (!s) return no(404, "That class was not found.");
 
+  if (kind === "place") {
+    const room = roomPlace(body);
+    if (!room) return no(400, "Your location is not exact enough. Move near a window and try again.");
+    // Set once, so a class cannot be moved to where an absent student is.
+    await db.query('UPDATE "ClassSession" SET lat=$2, lng=$3, accuracy=$4 WHERE id=$1 AND lat IS NULL AND "endedAt" IS NULL',
+      [s.id, room.lat, room.lng, room.accuracy]);
+    return [200, { ok: true }];
+  }
   if (kind === "live") {
-    const records = await q(`SELECT st."matricNo", st."fullName", a.status, a.state FROM "Attendance" a
-      JOIN "Student" st ON st.id=a."studentId" WHERE a."sessionId"=$1 ORDER BY a."markedAt" DESC`, [s.id]);
+    // Students waiting for a decision come first, with the reason.
+    const records = await q(`SELECT st."matricNo", st."fullName", a.status, a.state,
+        ARRAY(SELECT DISTINCT e.type FROM "VerificationEvent" e WHERE a.state<>'CONFIRMED' AND e."sessionId"=a."sessionId"
+          AND e."studentId"=a."studentId" AND e.type IN ('SHARED_DEVICE','NO_LOCATION','IMPRECISE_LOCATION','FAR_FROM_CLASS')) AS reasons
+      FROM "Attendance" a JOIN "Student" st ON st.id=a."studentId" WHERE a."sessionId"=$1
+      ORDER BY a.state='CONFIRMED', a."markedAt" DESC`, [s.id]);
     const flags = await q(`SELECT st."matricNo", e.type FROM "VerificationEvent" e
       JOIN "Student" st ON st.id=e."studentId" WHERE e."sessionId"=$1 ORDER BY e.id DESC LIMIT 50`, [s.id]);
     const accepting = !s.endedAt && new Date(s.closesAt) > new Date();
-    return [200, { code: accepting ? totp(Buffer.from(s.secret, "base64")) : null, records, flags }];
+    return [200, { code: accepting ? totp(Buffer.from(s.secret, "base64")) : null, checksLocation: s.lat !== null, records, flags }];
   }
   if (kind === "end") {
-    await db.query('UPDATE "ClassSession" SET "endedAt"=now() WHERE id=$1 AND "endedAt" IS NULL', [s.id]);
+    const [{ waiting }] = await q(`SELECT count(*)::int AS waiting FROM "Attendance" WHERE "sessionId"=$1 AND state='PENDING'`, [s.id]);
+    if (waiting && !s.endedAt) return no(409, "Confirm or reject the waiting students first.");
+    // The class position is not needed once marking is over.
+    await db.query('UPDATE "ClassSession" SET lat=NULL, lng=NULL, accuracy=NULL, "endedAt"=now() WHERE id=$1 AND "endedAt" IS NULL', [s.id]);
     await db.query(`INSERT INTO "Attendance" SELECT $1,$2,r."studentId",'ABSENT','CONFIRMED','SYSTEM'
       FROM "Registration" r WHERE r."termId"=$3 AND r."courseId"=$4 ON CONFLICT DO NOTHING`, [inst, s.id, s.termId, s.courseId]);
     return [200, { ok: true }];

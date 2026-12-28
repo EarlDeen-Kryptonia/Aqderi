@@ -88,6 +88,7 @@ const routes = new Map<string, Route>(Object.entries({
   "GET /api/my-attendance": inClass("mine"),
   "POST /api/attend": inClass("attend"),
   "POST /api/classes": inClass("start"),
+  "POST /api/classes/location": inClass("place"),
   "POST /api/classes/live": inClass("live"),
   "POST /api/classes/mark": inClass("mark"),
   "POST /api/classes/end": inClass("end"),

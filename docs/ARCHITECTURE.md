@@ -51,6 +51,7 @@ Nobody approves their own correction request.
 - Audit, revision and verification logs are append-only for the app role.
 - QR tokens are HMAC-signed and rotate every 15–30 seconds. One record per student per session.
 - Risk score: weighted, explainable signals (new device, shared device, location mismatch, expired token, repeat attempts). It only opens a review; a person decides.
+- Location check (built): the lecturer's position is compared once with the student's. Failing it holds the record for the lecturer. Student coordinates are not stored; the class position is cleared when the class ends.
 - Offline submissions stay **pending** until verified.
 - Limits: GPS can be spoofed, browser device IDs can be reset, and a live QR can be relayed. These measures deter proxies; they cannot prove presence. Lecturer head-count checks are a useful backstop.
 - NDPA 2023: notices, a DPIA for location and biometrics, retention schedules and breach procedures. Confirm NDPC registration duties with a data protection lawyer.

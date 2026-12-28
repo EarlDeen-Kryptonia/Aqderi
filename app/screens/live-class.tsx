@@ -2,10 +2,12 @@
 import { useCallback, useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { api } from "../lib/api";
+import { whereAmI } from "../lib/location";
 
 type Live = {
   code: string | null;
-  records: { matricNo: string; fullName: string; status: string; state: string }[];
+  checksLocation: boolean;
+  records: { matricNo: string; fullName: string; status: string; state: string; reasons: string[] }[];
   flags: { matricNo: string; type: string }[];
 };
 type Props = { sessionId: string; run: (work: () => Promise<void>) => Promise<void>; ended: () => void };
@@ -14,26 +16,46 @@ export default function LiveClass({ sessionId, run, ended }: Props) {
   const [live, setLive] = useState<Live>();
   const [qr, setQr] = useState("");
 
-  const refresh = useCallback(() => run(async () => {
-    const data: Live = await api("/api/classes/live", { sessionId });
-    setLive(data);
-    setQr(data.code ? await QRCode.toDataURL(`${location.origin}/#mark=${sessionId}.${data.code}`, { width: 280 }) : "");
-  }), [run, sessionId]);
+  // Only a failure goes through run, so a routine refresh does not wipe the message on screen.
+  const refresh = useCallback(async () => {
+    try {
+      const data: Live = await api("/api/classes/live", { sessionId });
+      setLive(data);
+      setQr(data.code ? await QRCode.toDataURL(`${location.origin}/#mark=${sessionId}.${data.code}`, { width: 280 }) : "");
+    } catch (e) { await run(() => Promise.reject(e)); }
+  }, [run, sessionId]);
   useEffect(() => {
     void refresh();
     const timer = setInterval(refresh, 5000);
     return () => clearInterval(timer);
   }, [refresh]);
 
+  const act = (path: string, body: object = {}) => run(async () => { await api(path, { ...body, sessionId }); await refresh(); });
+
   if (!live) return null;
+  const waiting = live.records.filter((r) => r.state !== "CONFIRMED").length;
   return (
     <section>
       <h2>{live.code ? "Attendance is open" : "Attendance has closed"}</h2>
       {qr && <img src={qr} alt="QR code for students to scan" style={{ maxWidth: "100%" }} />}
       {live.code && <p className="key pin">PIN {live.code}</p>}
-      <p>{live.records.length} recorded</p>
-      <ul>{live.records.map((r) => <li key={r.matricNo}><span>{r.fullName}<small>{r.matricNo}</small></span>
-        <span>{r.status.toLowerCase()}{r.state !== "CONFIRMED" && ", " + r.state.toLowerCase()}</span></li>)}</ul>
+      {live.checksLocation
+        ? <p><small>Location check is on. Your position is kept only until you end the class.</small></p>
+        : <><p className="error">Location check is off, so a shared PIN or QR code works from anywhere.</p>
+          <button onClick={() => run(async () => {
+            const place = await whereAmI();
+            if (!place) throw new Error("Allow location access for this site, then try again.");
+            await api("/api/classes/location", { sessionId, ...place });
+            await refresh();
+          })}>Turn on location check</button></>}
+      <p>{live.records.length} recorded{waiting > 0 && `, ${waiting} waiting for you`}</p>
+      <ul>{live.records.map((r) => <li key={r.matricNo} className={r.state === "CONFIRMED" ? undefined : "waiting"}><span>{r.fullName}<small>{r.matricNo}</small></span>
+        <span>{r.status.toLowerCase()}{r.state !== "CONFIRMED" && ", " + r.state.toLowerCase()}
+          {r.reasons.length > 0 && <small>{r.reasons.join(", ").replaceAll("_", " ").toLowerCase()}</small>}</span>
+        {r.state !== "CONFIRMED" && <span className="decide">
+          <button onClick={() => act("/api/classes/mark", { matricNo: r.matricNo, status: r.status, reason: "Confirmed by lecturer in class" })} aria-label={`Confirm ${r.matricNo}`}>Confirm</button>
+          <button onClick={() => act("/api/classes/mark", { matricNo: r.matricNo, status: "ABSENT", reason: "Rejected by lecturer in class" })} aria-label={`Mark ${r.matricNo} absent`}>Mark absent</button>
+        </span>}</li>)}</ul>
       {live.flags.length > 0 && <><h2>To review</h2><ul className="tree">{live.flags.map((f, i) =>
         <li key={i}>{f.matricNo}: {f.type.replaceAll("_", " ").toLowerCase()}</li>)}</ul></>}
       <form onSubmit={(e) => {
@@ -46,7 +68,8 @@ export default function LiveClass({ sessionId, run, ended }: Props) {
         <label>Reason<input name="reason" required /></label>
         <button>Mark manually</button>
       </form>
-      <button onClick={() => {
+      {waiting > 0 && <p><small>Confirm the waiting students, or mark them absent, to end the class.</small></p>}
+      <button disabled={waiting > 0} onClick={() => {
         if (!window.confirm("End this class? Students who haven’t marked will be recorded as absent.")) return;
         void run(async () => { await api("/api/classes/end", { sessionId }); ended(); });
       }}>End class</button>

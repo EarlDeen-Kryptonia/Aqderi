@@ -9,8 +9,10 @@ const errors = [];
 let step = "start";
 
 // Every device shares one address, as on a campus network, and is the size of a phone.
+const CLASSROOM = { latitude: 6.5, longitude: 3.4, accuracy: 20 };
 async function open(path = "/") {
-  const context = await browser.newContext({ viewport: { width: 360, height: 780 }, deviceScaleFactor: 2 });
+  const context = await browser.newContext({ viewport: { width: 360, height: 780 }, deviceScaleFactor: 2,
+    geolocation: CLASSROOM, permissions: ["geolocation"] });
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   page.on("pageerror", (e) => errors.push(e.message));
@@ -149,6 +151,7 @@ try {
   step = "attendance";
   await button(lecturer, "Start attendance").click();
   await sees(lecturer, "Attendance is open");
+  await sees(lecturer, "Location check is on.");
   await lecturer.getByRole("img", { name: "QR code for students to scan" }).waitFor();
   const pin = (await lecturer.getByText(/^PIN \d{6}$/).textContent()).slice(4);
   await look(lecturer, "lecturer-live");
@@ -170,10 +173,20 @@ try {
   const code = (await lecturer.getByText(/^PIN \d{6}$/).textContent()).slice(4);
   const sessions = lecturer.waitForRequest((r) => r.url().endsWith("/api/classes/live"));
   const sessionId = (await sessions).postDataJSON().sessionId;
+  // Scanned from far away: held until the lecturer decides.
+  await student.context().setGeolocation({ ...CLASSROOM, latitude: 6.6 });
   await student.goto(`${BASE}/#mark=${sessionId}.${code}`);
   await student.reload();
-  await sees(student, "Attendance recorded.");
+  await sees(student, "You seem to be away from the class.");
   assert.equal(new URL(student.url()).hash, "");
+  await look(student, "student-held");
+  await sees(lecturer, "1 waiting for you");
+  assert.equal(await button(lecturer, "End class").isDisabled(), true);
+  await look(lecturer, "lecturer-waiting");
+  await button(lecturer, "Confirm M/1").click();
+  await lecturer.getByText("waiting for you").waitFor({ state: "detached" });
+  await button(lecturer, "End class").click();
+  await button(lecturer, "Start attendance").waitFor();
 
   step = "sign out";
   await button(student, "Sign out").click();
