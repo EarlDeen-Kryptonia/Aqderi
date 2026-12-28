@@ -5,6 +5,7 @@ import { people, type PeopleKind } from "./people.ts";
 import { manage, activate, myCourses, kindOf } from "./accounts.ts";
 import { attendance, type AttendKind } from "./attendance.ts";
 import { approve } from "./platform.ts";
+import { readDevice } from "./device.ts";
 import { register, login, logout, mfa } from "./signin.ts";
 import { HttpError, json, withTenant, type Ctx, type Db, type Reply } from "./http.ts";
 import { optional, parse } from "./input.ts";
@@ -37,7 +38,8 @@ const inPeople = (kind: PeopleKind) => signedIn(async ({ db, body, url }, inst, 
   people(db, inst, user.id, await grantsFor(db, user.id), kind, kind === "list" ? { q: url.searchParams.get("q") ?? "" } : body));
 const inAccounts = (kind: "invite" | "register") => signedIn(
   async ({ db, body }, inst, user) => manage(db, inst, user.id, await grantsFor(db, user.id), kind, body));
-const inClass = (kind: AttendKind) => signedIn(({ db, body }, inst, user) => attendance(db, inst, user.id, kind, body));
+const inClass = (kind: AttendKind) => signedIn(({ db, req, body }, inst, user) =>
+  attendance(db, inst, user.id, kind, body, readDevice(req)));
 
 async function join({ db, body }: Incoming) {
   const { slug } = parse({ slug: optional(40) }, body, "That code is wrong or has expired.");

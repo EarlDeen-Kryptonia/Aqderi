@@ -5,6 +5,7 @@ import { withinLimits, type Limiters } from "../src/server/limits.ts";
 import { can } from "../src/server/rbac.ts";
 import { optional, parse, required } from "../src/server/input.ts";
 import { distance, placeProblem, readPlace } from "../src/server/location.ts";
+import { deviceCookie, phoneProblem, readDevice } from "../src/server/device.ts";
 
 test("password hashing", async () => {
   const h = await hashPassword("correct horse battery");
@@ -59,4 +60,19 @@ test("location check passes people near the class and questions the rest", () =>
   assert.equal(placeProblem(null, null), null); // the lecturer shared no position
   for (const bad of [{}, { lat: 91, lng: 0, accuracy: 1 }, { lat: "6.5", lng: 3.4, accuracy: 1 }, { lat: 6.5, lng: 3.4, accuracy: -1 }])
     assert.equal(readPlace(bad), null);
+});
+
+test("only a student's own phone is approved without a check", () => {
+  const own = { device: "a", registered: "a", owner: false, used: false };
+  assert.equal(phoneProblem(own), null);
+  assert.equal(phoneProblem({ ...own, used: true }), null); // someone borrowed it earlier
+  assert.equal(phoneProblem({ ...own, registered: null }), null); // first time
+  assert.equal(phoneProblem({ ...own, registered: null, used: true }), "SHARED_DEVICE");
+  assert.equal(phoneProblem({ ...own, registered: "b" }), "OTHER_PHONE");
+  assert.equal(phoneProblem({ ...own, registered: "b", owner: true }), "OTHERS_PHONE");
+  assert.equal(phoneProblem({ ...own, device: null, registered: null }), "NO_DEVICE");
+  const req = new Request("https://x.test", { headers: { Cookie: "a=1; __Host-device=abc-1; b=2" } });
+  assert.equal(readDevice(req), "abc-1");
+  assert.match(deviceCookie("abc-1")["Set-Cookie"], /HttpOnly; Secure; SameSite=Strict/);
+  assert.deepEqual(deviceCookie("x; Domain=evil"), {});
 });

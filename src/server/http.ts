@@ -1,7 +1,7 @@
 export type Db = { query(sql: string, params?: unknown[]): Promise<{ rows: any[] }> };
 export type Ctx = { mfaKey: string; platformDb: Db; requireMfa?: boolean };
 /** Status and body. Returning one commits the transaction; throwing rolls it back. */
-export type Reply = [number, unknown];
+export type Reply = [number, unknown, Record<string, string>?];
 
 export class HttpError extends Error {
   status: number;

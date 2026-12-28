@@ -3,6 +3,14 @@ Attendance management for Nigerian tertiary institutions. Powered by Kryptonia T
 
 Institutions set up their structure, courses and people. Lecturers open attendance for a class, and students mark themselves with a QR code or PIN.
 
+## Stopping impersonation
+A password can be given away, so the person in the room has to be checked.
+- **Own phone.** A student's first approved mark registers their phone. Marking from it, inside the class, needs nothing more. A phone belongs to one student.
+- **Any other phone** (borrowed, new, a private tab) is held. The lecturer checks the student's ID card, then confirms. "Confirm, own phone" registers the new phone.
+- **Spot checks.** Ending a class first closes marking and picks approved students at random (one in twenty, between 3 and 10) for an ID check.
+
+Not covered: a friend who marks for someone who has never registered a phone, unless a spot check picks them, and a student who sends their actual phone to class. Lecturer decisions are recorded under their name.
+
 ## The location check
 A shared code should not work from the hostel. When a lecturer opens attendance, their phone's position is taken as the class. A student who marks from more than about 100 m away (plus both phones' margin of error, up to 250 m more), or who shares no usable position, is **held for the lecturer** to confirm or mark absent. A student whose location matches is approved without a tap, and the lecturer can still mark them absent while the class is open. Held students don't count until decided, and the class can't be ended while any are waiting.
 

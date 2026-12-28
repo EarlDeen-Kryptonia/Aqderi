@@ -159,15 +159,18 @@ try {
   await button(student, "Mark me present").click();
   await sees(student, "Attendance recorded.");
   await sees(lecturer, "1 recorded");
-  // Approved by location, and the lecturer can still overrule it.
+  // On their own phone in class: approved without a tap.
   assert.equal(await button(lecturer, "Confirm M/1").count(), 0);
-  await button(lecturer, "Mark M/1 absent").click();
-  await button(lecturer, "Mark M/1 present").click();
-  await button(lecturer, "Mark M/1 absent").waitFor();
   await look(lecturer, "lecturer-approved");
   await fill(lecturer, { "Matric number": "M/2", Status: "EXCUSED", Reason: "Sick note" });
   await button(lecturer, "Mark manually").click();
   await sees(lecturer, "2 recorded");
+  // Ending picks approved students for an ID check first.
+  await button(lecturer, "End class").click();
+  await sees(lecturer, "random ID check");
+  await look(lecturer, "lecturer-spot-check");
+  await button(lecturer, "Confirm M/1").click();
+  await lecturer.getByText("waiting for you").waitFor({ state: "detached" });
   await button(lecturer, "End class").click();
   await button(lecturer, "Start attendance").waitFor();
   await student.reload();
@@ -190,6 +193,25 @@ try {
   assert.equal(await button(lecturer, "End class").isDisabled(), true);
   await look(lecturer, "lecturer-waiting");
   await button(lecturer, "Confirm M/1").click();
+  await lecturer.getByText("waiting for you").waitFor({ state: "detached" });
+  // The lecturer can overrule any record, and undo it.
+  await button(lecturer, "Mark M/1 absent").click();
+  await button(lecturer, "Mark M/1 present").click();
+  await button(lecturer, "Mark M/1 absent").waitFor();
+  await button(lecturer, "End class").click();
+  await button(lecturer, "Start attendance").waitFor();
+
+  step = "another phone";
+  await button(lecturer, "Start attendance").click();
+  const pin3 = (await lecturer.getByText(/^PIN \d{6}$/).textContent()).slice(4);
+  const borrowed = await signIn("bola@e2e.test");
+  await borrowed.getByLabel("Class PIN").fill(pin3);
+  await button(borrowed, "Mark me present").click();
+  await sees(borrowed, "This is not the phone registered to you.");
+  await look(borrowed, "student-other-phone");
+  await sees(lecturer, "not their registered phone");
+  await look(lecturer, "lecturer-other-phone");
+  await button(lecturer, "Confirm M/1 and register this phone").click();
   await lecturer.getByText("waiting for you").waitFor({ state: "detached" });
   await button(lecturer, "End class").click();
   await button(lecturer, "Start attendance").waitFor();
