@@ -13,7 +13,7 @@ const TYPES: [string, string][] = [["UNIVERSITY", "University"], ["POLYTECHNIC",
 const NewPassword = ({ label }: { label: string }) =>
   <Field label={label} name="password" type="password" minLength={12} maxLength={128} autoComplete="new-password" hint="At least 12 characters." />;
 export const Code = ({ optional }: { optional?: boolean }) => <Field required={!optional}
-  label={optional ? "6-digit code (leave empty if switched off)" : "6-digit code"} name="code"
+  label={optional ? "6-digit authenticator code" : "6-digit code"} name="code"
   inputMode="numeric" pattern="\d{6}" maxLength={6} autoComplete="one-time-code" />;
 const Back = ({ go }: { go: (view: View) => void }) =>
   <button type="button" className="link" onClick={() => go("signin")}>Back to sign in</button>;
@@ -34,7 +34,7 @@ export function SignIn({ busy, submit, go, school, signedIn, needsMfa }: FormPro
       <Field label="Email" name="email" type="email" autoComplete="username" />
       <Field label="Password" name="password" type="password" autoComplete="current-password" />
       <Field label="Authenticator or recovery code" name="code" maxLength={16} autoComplete="one-time-code" required={false}
-        hint="Leave empty if you haven’t set up an authenticator app yet." />
+        hint="Students leave this empty. So do staff who haven’t set up an authenticator app yet." />
       <button disabled={busy}>Sign in</button>
       <button type="button" className="link" onClick={() => go("register")}>Register your institution</button>
       <button type="button" className="link" onClick={() => go("activate")}>I have an activation code</button>

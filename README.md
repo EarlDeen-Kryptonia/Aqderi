@@ -66,4 +66,5 @@ API routes are listed at the end of `src/server/api.ts`.
 
 - It commits the deployment settings and pushes to `main`.
 - It applies new database migrations, and asks you to confirm a backup first if the database already has tables.
-- MFA is off while `REQUIRE_MFA` is `"false"` in `wrangler.jsonc`. Set it to `"true"` before real use.
+- MFA is on (`REQUIRE_MFA` in `wrangler.jsonc`). Staff set up an authenticator app at their next sign-in; students use a password. The platform admin uses the key shown at the first deploy.
+- Local runs leave MFA off (`.dev.vars`). To try it on, run `REQUIRE_MFA=true npm run local`.
