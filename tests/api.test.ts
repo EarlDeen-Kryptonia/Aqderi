@@ -19,13 +19,12 @@ test("register, approval, sign-in and session", async () => {
   const call = (p: string, b?: object, cookie = "") => handle(new Request("https://x.test" + p, b
     ? { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify(b) }
     : { headers: { Cookie: cookie } }), db, ctx);
-  let platformKey = "";
   const sql = execFileSync("node", ["--experimental-strip-types", "-e",
     `process.argv.splice(1,0,"x");import("./scripts-admin.ts")`, "root@x.test"],
     { env: { ...process.env, MFA_KEY, ADMIN_PASSWORD: "platform test password" }, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
   const owner = new pg.Client({ connectionString: process.env.OWNER_URL });
   await owner.connect(); await owner.query(sql);
-  platformKey = (await import("../src/server/mfa.ts")).open(sql.split("'").at(-2)!, MFA_KEY).toString("base64");
+  const platformKey = (await import("../src/server/mfa.ts")).open(sql.split("'").at(-2)!, MFA_KEY).toString("base64");
 
   const who = { slug: "gamma", email: "g@gamma.test", password: "a long test password" };
   const reg = { ...who, name: "Gamma College", adminName: "G", type: "COLLEGE_OF_EDUCATION" };
@@ -110,22 +109,79 @@ test("register, approval, sign-in and session", async () => {
   await add("/api/students/status", { matricNo: "G/1", status: "ACTIVE", reason: "Returned" });
   await add("/api/registrations", cls);
   const one = await enter("student", "G/1", "aisha@gamma.test");
-  const started = await as(l.cookie, "/api/classes", { termId: slot.termId, courseId: slot.courseId });
+  const room = { lat: 6.5, lng: 3.4, accuracy: 20 };
+  const faraway = { lat: 6.6, lng: 3.4, accuracy: 20 };
+  const started = await as(l.cookie, "/api/classes", { termId: slot.termId, courseId: slot.courseId, ...room });
   assert.equal(started.status, 201);
   const id = { sessionId: started.sessionId };
+  // Starting again returns the same class, so a reloaded page can carry on.
+  const again = await as(l.cookie, "/api/classes", { termId: slot.termId, courseId: slot.courseId });
+  assert.deepEqual([again.status, again.sessionId], [200, id.sessionId]);
   assert.equal((await as(s.cookie, "/api/classes/live", id)).status, 403);
   const { code: pin } = await as(l.cookie, "/api/classes/live", id);
   const wrong = pin === "000000" ? "111111" : "000000";
   assert.equal((await as(s.cookie, "/api/attend", { code: wrong, deviceId: "phone-a" })).status, 400);
-  assert.equal((await as(s.cookie, "/api/attend", { code: pin, deviceId: "phone-a" })).state, "CONFIRMED");
-  assert.equal((await as(s.cookie, "/api/attend", { code: pin, deviceId: "phone-a" })).status, 409);
-  assert.equal((await as(one.cookie, "/api/attend", { code: pin, deviceId: "phone-a" })).state, "PENDING"); // shared phone
+  // Away from class it is held, without recording where the student was. From inside class it confirms.
+  const away = await as(s.cookie, "/api/attend", { code: pin, deviceId: "phone-a", ...faraway });
+  assert.deepEqual([away.status, away.state, away.reason], ["PRESENT", "PENDING", "FAR_FROM_CLASS"]);
+  const silent = await as(s.cookie, "/api/attend", { code: pin, deviceId: "phone-a" });
+  assert.deepEqual([silent.status, silent.state, silent.reason], ["PRESENT", "PENDING", "NO_LOCATION"]);
+  const held = await as(l.cookie, "/api/classes/live", id);
+  assert.equal(held.checksLocation, true);
+  assert.deepEqual(held.records[0].reasons, ["FAR_FROM_CLASS"]);
+  assert.equal((await as(l.cookie, "/api/classes/end", id)).status, 409);
+  assert.equal((await as(s.cookie, "/api/attend", { code: pin, deviceId: "phone-a", ...room })).state, "CONFIRMED");
+  assert.equal((await as(s.cookie, "/api/attend", { code: pin, deviceId: "phone-a", ...room })).status, 409);
+  assert.equal((await as(one.cookie, "/api/attend", { code: pin, deviceId: "phone-a", ...room })).state, "PENDING"); // shared phone
+  // Trying again from another phone does not clear a shared-phone hold.
+  assert.equal((await as(one.cookie, "/api/attend", { code: pin, deviceId: "phone-b", ...room })).status, 409);
   const mark = { ...id, matricNo: "G/1", status: "ABSENT", reason: "Not in the room" };
   assert.equal((await as(l.cookie, "/api/classes/mark", mark)).status, 200);
-  assert.equal((await as(l.cookie, "/api/classes/end", id)).status, 200);
+  // The lecturer's decision stands, even if the student marks again from inside the class.
+  assert.equal((await as(s.cookie, "/api/attend", { code: pin, deviceId: "phone-a", ...room })).status, 409);
+  // Ending first closes marking and picks an approved student for an ID check.
+  assert.deepEqual(await as(l.cookie, "/api/classes/end", id), { status: 200, ended: false, check: 1 });
+  const picked = await as(l.cookie, "/api/classes/live", id);
+  assert.deepEqual([picked.code, picked.spotChecked, picked.records[0].reasons], [null, true, ["SPOT_CHECK"]]);
+  assert.equal((await as(l.cookie, "/api/classes/end", id)).status, 409);
+  const confirm = (session: string, matricNo: string, extra = {}) => as(l.cookie, "/api/classes/mark",
+    { sessionId: session, matricNo, status: "PRESENT", reason: "ID card checked", ...extra });
+  const matric = picked.records[0].matricNo;
+  assert.equal((await confirm(id.sessionId, matric)).status, 200);
+  assert.equal((await as(l.cookie, "/api/classes/end", id)).ended, true);
   assert.equal((await as(one.cookie, "/api/attend", { code: pin, deviceId: "x" })).status, 404);
   assert.equal((await as(s.cookie, "/api/my-attendance")).courses[0].attended, 1);
   assert.equal((await as(one.cookie, "/api/my-attendance")).courses[0].attended, 0);
+  // A class opened without a position can be given one later, once.
+  const later = await as(l.cookie, "/api/classes", { termId: slot.termId, courseId: slot.courseId });
+  const open2 = { sessionId: later.sessionId };
+  assert.equal((await as(l.cookie, "/api/classes/live", open2)).checksLocation, false);
+  assert.equal((await as(l.cookie, "/api/classes/location", { ...open2, ...room, accuracy: 900 })).status, 400);
+  assert.equal((await as(l.cookie, "/api/classes/location", { ...open2, ...room })).status, 200);
+  assert.equal((await as(l.cookie, "/api/classes/live", open2)).checksLocation, true);
+  // A new phone is held until the lecturer registers it.
+  const { code: pin2 } = await as(l.cookie, "/api/classes/live", open2);
+  const moved = await as(s.cookie, "/api/attend", { code: pin2, deviceId: "phone-new", ...room });
+  assert.deepEqual([moved.state, moved.reason], ["PENDING", "OTHER_PHONE"]);
+  assert.equal((await confirm(open2.sessionId, matric, { registerPhone: "yes" })).status, 200);
+  assert.equal((await as(l.cookie, "/api/classes/end", open2)).ended, true); // nothing was auto-approved
+  const third = await as(l.cookie, "/api/classes", { termId: slot.termId, courseId: slot.courseId, ...room });
+  const { code: pin3 } = await as(l.cookie, "/api/classes/live", { sessionId: third.sessionId });
+  // The phone's cookie counts for more than whatever the page sends.
+  const own = await as(`${s.cookie}; __Host-device=phone-new`, "/api/attend", { code: pin3, deviceId: "other", ...room });
+  assert.deepEqual([own.state, own.reason], ["CONFIRMED", null]);
+  const lender = await as(one.cookie, "/api/attend", { code: pin3, deviceId: "phone-new", ...room });
+  assert.deepEqual([lender.state, lender.reason], ["PENDING", "OTHERS_PHONE"]);
+  const profile = (await (await call("/api/me", undefined, cookie)).json()) as any;
+  assert.deepEqual(profile.school, { name: "Gamma College", slug: "gamma" });
+  // Unexpected input gets a clear refusal, never a server error.
+  for (const [path, body, status] of [
+    ["/api/accounts/invite", { kind: "toString", number: "G/1" }, 404],
+    ["/api/units", { type: "toString", name: "N", code: "N1" }, 400],
+    ["/api/units", { type: "SCHOOL", name: "A\0B", code: "N2" }, 400],
+    ["/api/courses", [], 400],
+    ["/api/students/import", { csv: 5 }, 400],
+  ] as const) assert.equal((await call(path, body, cookie)).status, status, `${path} ${JSON.stringify(body)}`);
   assert.equal((await call("/api/me", undefined, cookie)).status, 200);
   assert.equal((await call("/api/login", who)).status, 401); // code now required
   const code = totp(decode(key));

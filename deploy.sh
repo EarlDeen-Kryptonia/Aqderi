@@ -18,11 +18,14 @@ q -c "DO \$\$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='aqderi_app') THEN CREATE ROLE aqderi_app LOGIN; END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='aqderi_platform') THEN CREATE ROLE aqderi_platform LOGIN; END IF;
 END \$\$;"
-if [ -z "$(q -c "SELECT to_regclass('public.\"Institution\"')")" ]; then
-  # One transaction: either the whole schema is created and locked down, or nothing is.
-  q -1 -f prisma/migrations/0001_init/migration.sql -f prisma/rls.sql -f prisma/onboarding.sql \
-    $(for f in prisma/migrations/000[2-8]_*.sql; do printf -- '-f %s ' "$f"; done)
+export PGHOST="$HOST" PGPORT=5432 PGDATABASE=postgres PGUSER="postgres.$REF"
+PENDING=$(sh scripts/migrate.sh --pending)
+if [ -n "$PENDING" ] && [ -n "$(q -c "SELECT to_regclass('public.\"Institution\"')")" ]; then
+  echo "These database changes will be applied to your live data:"; echo "$PENDING"
+  read -rp "Have you backed up the database? Type yes to continue: " OK
+  [ "$OK" = yes ] || { echo "Stopped. Nothing was changed in the tables."; exit 1; }
 fi
+sh scripts/migrate.sh
 OPEN=$(q -c "SELECT
   (SELECT count(*) FROM pg_class c, unnest(ARRAY['anon','authenticated']) r
      WHERE c.relnamespace='public'::regnamespace AND c.relkind='r' AND has_table_privilege(r, c.oid, 'SELECT,INSERT,UPDATE,DELETE'))

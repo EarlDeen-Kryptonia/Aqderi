@@ -1,0 +1,8 @@
+# Local settings. `npm run local` copies this to .dev.vars and fills in MFA_KEY.
+# .dev.vars is ignored by git. Never put production values in this file.
+
+# 32 random bytes in base64 (openssl rand -base64 32). Encrypts authenticator secrets.
+MFA_KEY=
+
+# "false" lets you sign in without an authenticator app. Local use only.
+REQUIRE_MFA="false"

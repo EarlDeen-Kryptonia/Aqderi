@@ -4,7 +4,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
 main, footer { max-width: 28rem; margin: 0 auto; padding: 0 20px 0 36px; border-left: 2px solid var(--margin); }
-main { min-height: 92vh; padding-top: 32px; }
+main { min-height: 92vh; padding-top: 24px; }
 h1, h2 { font-family: Georgia, serif; line-height: 1.2; }
 h1 { font-size: 2.4rem; margin: 0; padding-bottom: 12px; border-bottom: 3px double var(--rule); }
 h2 { font-size: 1.35rem; }
@@ -21,9 +21,26 @@ button:disabled { opacity: .5; }
 ul { padding: 0; }
 li { list-style: none; display: flex; gap: 12px; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--rule); padding: 10px 0; }
 li button { width: auto; margin: 0; }
+li.record { flex-wrap: wrap; }
+.decide { display: flex; gap: 8px; width: 100%; }
+.decide button { flex: 1; }
 footer { font-size: .85rem; padding-bottom: 16px; }
 ul.tree li { display: block; }
 ul.tree ul { padding-left: 16px; }
-nav { display: flex; gap: 8px; }
+nav { display: flex; flex-wrap: wrap; gap: 4px; position: sticky; top: 0; z-index: 2; background: var(--paper); padding: 8px 0; }
 nav button { background: none; color: inherit; border: 1px solid var(--rule); }
 nav button[aria-pressed="true"] { border-bottom: 3px solid var(--margin); }
+header { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 3px double var(--rule); }
+header h1 { border: 0; }
+header button { width: auto; margin: 0; }
+nav button { flex: 1 1 auto; width: auto; margin: 0; padding: 12px 6px; font-size: .9rem; }
+details { border-bottom: 1px solid var(--rule); }
+summary { padding: 14px 0; font-weight: 600; cursor: pointer; }
+details form { padding-bottom: 16px; }
+.who, .share { overflow-wrap: anywhere; }
+.share, .note a { font-size: .9rem; }
+.note, .error { overflow-wrap: anywhere; background: var(--field); }
+input.pin { font: 1.8rem ui-monospace, monospace; letter-spacing: .3em; text-align: center; }
+p.pin { font-size: 2rem; text-align: center; }
+/* Results stay in view below the tabs, however far down the form was. */
+section section > .note, section section > .error { position: sticky; top: 64px; z-index: 1; }

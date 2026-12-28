@@ -1,18 +1,21 @@
 import { randomUUID } from "node:crypto";
+import { z } from "zod";
 import { can, type Grant } from "./rbac.ts";
-import type { Db } from "./api.ts";
+import type { Db, Reply } from "./http.ts";
+import { date, optional, parse, required } from "./input.ts";
 
 export type Kind = "academics" | "sessions" | "terms" | "courses";
-const text = (v: unknown, max: number) => (typeof v === "string" && v.trim().length <= max ? v.trim() : "");
-const date = (v: unknown) => {
-  const s = text(v, 10);
-  const d = new Date(`${s}T00:00:00Z`);
-  return /^\d{4}-\d\d-\d\d$/.test(s) && !isNaN(+d) && d.toISOString().startsWith(s) ? s : "";
+const course = {
+  code: required(20).toUpperCase(), title: required(200), level: required(20),
+  units: z.union([z.string(), z.number()]).transform(String).pipe(z.string().regex(/^\d{1,2}$/))
+    .transform(Number).pipe(z.number().max(30)),
+  category: z.enum(["CORE", "ELECTIVE", "GENERAL"]),
+  kind: z.enum(["LECTURE", "PRACTICAL", "TUTORIAL", "SEMINAR", "WORKSHOP"]),
 };
 
 /** Call inside the tenant transaction. */
 export async function academics(db: Db, institutionId: string, userId: string, grants: Grant[],
-  kind: Kind, b: any): Promise<[number, unknown]> {
+  kind: Kind, body: unknown): Promise<Reply> {
   const units = (await db.query(`SELECT id, name, type, path FROM "OrgUnit" ORDER BY name`)).rows;
   const sessions = (await db.query(
     `SELECT id, name, "startsOn"::text, "endsOn"::text FROM "AcademicSession" ORDER BY "startsOn" DESC`)).rows;
@@ -23,33 +26,35 @@ export async function academics(db: Db, institutionId: string, userId: string, g
     return [200, { units, sessions, terms, courses }];
   }
   const id = randomUUID();
-  const unit = units.find((u) => u.id === b.orgUnitId && u.type !== "CAMPUS");
+  const { orgUnitId, sessionId } = parse({ orgUnitId: optional(100), sessionId: optional(100) }, body, "Check the details.");
+  const unit = units.find((u) => u.id === orgUnitId && u.type !== "CAMPUS");
   // Courses belong to a unit; the calendar belongs to the whole institution.
   if (!can(grants, "structure.manage", { unitPath: kind === "courses" ? unit?.path : undefined }))
     return [403, { error: "You can’t change this." }];
 
+  let saved: object;
   if (kind === "courses") {
-    const code = text(b.code, 20).toUpperCase(), title = text(b.title, 200), level = text(b.level, 20);
-    const load = /^\d{1,2}$/.test(String(b.units)) ? Number(b.units) : -1;
-    if (!unit || !code || !title || !level || load < 0 || load > 30 ||
-        !["CORE", "ELECTIVE", "GENERAL"].includes(b.category) ||
-        !["LECTURE", "PRACTICAL", "TUTORIAL", "SEMINAR", "WORKSHOP"].includes(b.kind))
-      return [400, { error: "Check the course details." }];
+    const c = parse(course, body, "Check the course details.");
+    if (!unit) return [400, { error: "Check the course details." }];
     await db.query(`INSERT INTO "Course" VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-      [id, institutionId, unit.id, code, title, load, level, b.category, b.kind]);
+      [id, institutionId, unit.id, c.code, c.title, c.units, c.level, c.category, c.kind]);
+    saved = { orgUnitId: unit.id, ...c };
   } else {
-    const name = text(b.name, 60), from = date(b.startsOn), to = date(b.endsOn);
-    if (!name || !from || !to || to <= from) return [400, { error: "Enter a name, and an end date after the start date." }];
+    const invalid = "Enter a name, and an end date after the start date.";
+    const { name, startsOn, endsOn } = parse({ name: required(60), startsOn: date, endsOn: date }, body, invalid);
+    if (endsOn <= startsOn) return [400, { error: invalid }];
     if (kind === "sessions") {
-      await db.query(`INSERT INTO "AcademicSession" VALUES ($1,$2,$3,$4,$5)`, [id, institutionId, name, from, to]);
+      await db.query(`INSERT INTO "AcademicSession" VALUES ($1,$2,$3,$4,$5)`, [id, institutionId, name, startsOn, endsOn]);
+      saved = { name, startsOn, endsOn };
     } else {
-      const s = sessions.find((x) => x.id === b.sessionId);
-      if (!s || from < s.startsOn || to > s.endsOn) return [400, { error: "Semester dates must fall inside the session." }];
-      await db.query(`INSERT INTO "Term" VALUES ($1,$2,$3,$4,$5,$6)`, [id, institutionId, s.id, name, from, to]);
+      const s = sessions.find((x) => x.id === sessionId);
+      if (!s || startsOn < s.startsOn || endsOn > s.endsOn) return [400, { error: "Semester dates must fall inside the session." }];
+      await db.query(`INSERT INTO "Term" VALUES ($1,$2,$3,$4,$5,$6)`, [id, institutionId, s.id, name, startsOn, endsOn]);
+      saved = { sessionId: s.id, name, startsOn, endsOn };
     }
   }
   await db.query(`INSERT INTO "AuditLog"(id,"institutionId","actorId",action,entity,"entityId",after)
     VALUES (gen_random_uuid()::text,$1,$2,'academics.create',$3,$4,$5)`,
-    [institutionId, userId, kind, id, JSON.stringify(b)]);
+    [institutionId, userId, kind, id, JSON.stringify(saved)]);
   return [201, { id }];
 }

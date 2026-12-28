@@ -2,6 +2,8 @@ import { Buffer } from "node:buffer";
 import { Client } from "pg";
 import { handle } from "./server/api.ts";
 import { localDerive, setDerive } from "./server/auth.ts";
+import { json } from "./server/http.ts";
+import { withinLimits, type Limiters } from "./server/limits.ts";
 
 /** A normal request on the free plan gets 10 ms of CPU, too little for scrypt. A Durable Object gets more. */
 export class Hasher {
@@ -17,15 +19,11 @@ type Env = {
   MFA_KEY: string;
   REQUIRE_MFA?: string;
   HASHER: { idFromName(n: string): unknown; get(id: unknown): { fetch(url: string, init: object): Promise<Response> } };
-  LIMITER: { limit(o: { key: string }): Promise<{ success: boolean }> };
-};
+} & Limiters;
 
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
-    if (req.method === "POST") {
-      const key = req.headers.get("CF-Connecting-IP") ?? "unknown";
-      if (!(await env.LIMITER.limit({ key })).success) return new Response("Too many requests", { status: 429 });
-    }
+    if (!(await withinLimits(req, env))) return json(429, { error: "Too many attempts. Wait a minute, then try again." });
     setDerive(async (pw, salt) => {
       // A few objects share the load.
       const stub = env.HASHER.get(env.HASHER.idFromName(String(salt[0] % 8)));
