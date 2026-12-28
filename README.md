@@ -62,6 +62,10 @@ Run `npm run test:db`, `npm run test:e2e` and `npm run check` as a normal user, 
 API routes are listed at the end of `src/server/api.ts`.
 
 ## Deploy
+Merging to `main` deploys the app from GitHub once the checks pass, if the repository has a `CLOUDFLARE_API_TOKEN` secret. That does not change the database, so apply new migrations first.
+
+For a first set-up, or to do it all by hand:
+
 `sh deploy.sh` sets up the Supabase database and Cloudflare, then builds and deploys. It asks for the Supabase connection string, database password and a Cloudflare API token.
 
 - It commits the deployment settings and pushes to `main`.
